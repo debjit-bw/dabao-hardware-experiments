@@ -2,6 +2,8 @@
 
 > Experiments pushing the Baochip Dabao to its limits: a light client, an EVM and a policy-enforcing Ethereum signer on a 2 MiB RAM microcontroller. Not audited.
 
+**New here? Start with [DESCRIPTION.md](DESCRIPTION.md): the project in one page, and how to use it.**
+
 A signer for the Baochip Dabao (Baochip-1x, Xous). Before every signature, the board:
 
 1. **gets a trusted state root**: a light client on the chip verifies the sync committee's BLS
