@@ -7,7 +7,8 @@ A signer for the Baochip Dabao (Baochip-1x, Xous). Before every signature, the b
 1. **gets a trusted state root**: a light client on the chip verifies the sync committee's BLS
    signature over the parent block (docs/light-client.md);
 2. **simulates the transaction** on state proven against that root (Merkle proofs, revm);
-   missing state fails closed (docs/effects-inspector.md);
+   missing state fails closed. One transaction, never a whole block: the parent header plus
+   proofs for just the state it touches (docs/verified-simulation.md);
 3. **checks that every effect it recognises is explained** by an ERC-7730 field
    (docs/clear-signing.md);
 4. **applies the owner's policy**: daily limits in RRAM, who may be called or paid, fee and slippage caps,
@@ -45,7 +46,7 @@ and change everything, in plain English.
 crates/transport     process 1: USB HID framing (untrusted)
 crates/verifier      process 2: light client, witness verification, revm, 7730, policy, postcondition
 crates/signer        process 3 (PID 3, no keystore): the key and the RRAM slots, signs only verifier-approved jobs
-crates/xous-evm      witness-verified simulation + effects inspector + postcondition (no Xous deps)
+crates/verified-sim  witness-verified simulation + effects inspector + postcondition (no Xous deps)
 crates/light-client  sync-committee verification (BLS12-381, SSZ proofs)
 crates/sce-hash      Keccak-256 / SHA-256 on the chip's hash engine (self-tested, software fallback)
 crates/clear-sign    ERC-7730 checker;   descriptors/  the descriptors compiled into the firmware
@@ -67,7 +68,7 @@ silicon) only.
 git clone --recursive https://github.com/debjit-bw/dabao-hardware-experiments.git && cd dabao-hardware-experiments
 rustup default 1.100.0
 (cd vendor/xous-core && cargo xtask install-toolkit)
-cargo test --locked -p sim-types -p xous-evm -p clear-sign -p policy -p light-client -p bao-mcp
+cargo test --locked -p sim-types -p verified-sim -p clear-sign -p policy -p light-client -p bao-mcp
 cargo build --locked -p dabao-host -p bao-mcp
 scripts/build-device.sh
 ```

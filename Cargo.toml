@@ -5,7 +5,7 @@ exclude = ["vendor"]
 members = [
     "crates/engine-spike",
     "crates/sim-types",
-    "crates/xous-evm",
+    "crates/verified-sim",
     "crates/clear-sign",
     "crates/policy",
     "crates/light-client",

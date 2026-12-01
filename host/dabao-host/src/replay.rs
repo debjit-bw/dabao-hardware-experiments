@@ -3,7 +3,7 @@
 //! * **Replay** (preferred): the tx exactly as mined in block N, on block N-1's post-state, in
 //!   block N's environment. Earlier txs in block N are not applied, so a result can differ from
 //!   the chain if one of them touched the same state. After building, the host runs the same
-//!   simulator (`xous-evm`) locally and compares its logs with the tx receipt's logs.
+//!   simulator (`verified-sim`) locally and compares its logs with the tx receipt's logs.
 //!   Needs an RPC whose `eth_getProof` window reaches N-1 (Ankr with a key: 128 blocks).
 //! * **Redo now** (fallback when the node refuses older proofs, e.g. publicnode serves the
 //!   latest block only): the same call (sender, target, calldata, value) on the latest block,
@@ -215,7 +215,7 @@ async fn replay_on_parent(
     );
 
     // our simulator vs what actually happened on chain
-    let sim = xous_evm::sim::simulate(&bytes).map_err(|e| anyhow::anyhow!("local simulation: {e}"))?;
+    let sim = verified_sim::sim::simulate(&bytes).map_err(|e| anyhow::anyhow!("local simulation: {e}"))?;
     let chain: Vec<(Address, Vec<B256>, Bytes)> = receipt
         .inner
         .logs()

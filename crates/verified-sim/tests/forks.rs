@@ -1,5 +1,5 @@
 //! Which revm spec the device picks per chain and time (guards against stale fork schedules).
-use xous_evm::chainspec::spec_for;
+use verified_sim::chainspec::spec_for;
 
 #[test]
 fn print_specs() {

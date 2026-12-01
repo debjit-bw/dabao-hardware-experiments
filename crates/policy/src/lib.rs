@@ -144,7 +144,7 @@ pub fn vaults(p: &Policy, chain_id: u64) -> Vec<Address> {
 
 /// Evaluate `input` / `sim` against `p`. `counters[i]` is the counter of the `i`-th limit
 /// ([`Policy::limits`]); `tokens` formats amounts. `receipts`: the [`vaults`] this transaction
-/// changed, valued on the simulated state (`xous_evm::vaults`); Err = they couldn't be read.
+/// changed, valued on the simulated state (`verified_sim::vaults`); Err = they couldn't be read.
 pub fn evaluate(
     p: &Policy,
     counters: &[Counter],

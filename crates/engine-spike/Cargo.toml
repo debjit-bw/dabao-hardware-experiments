@@ -20,5 +20,5 @@ stateless = { git = "https://github.com/paradigmxyz/stateless", tag = "reth-gues
 # The upstream zkVM guest program (SSZ input -> validation result), used for the smoke test.
 stateless-validator-reth = { git = "https://github.com/paradigmxyz/stateless", tag = "reth-guest-v0.1.0-rc.9" }
 # Stage 3: single-tx simulation over a verified witness.
-xous-evm = { path = "../xous-evm" }
+verified-sim = { path = "../verified-sim" }
 reth-evm-ethereum = { git = "https://github.com/paradigmxyz/reth", rev = "db702b511a9dfe5a80ef76685dd93652ffe37cc5", default-features = false }

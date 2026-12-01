@@ -8,7 +8,7 @@ description = "Host companion: build SimInputs from a JSON-RPC node (eth_getProo
 [dependencies]
 sim-types = { path = "../../crates/sim-types" }
 # the device's simulator, run on the host to check replays against the chain
-xous-evm = { path = "../../crates/xous-evm" }
+verified-sim = { path = "../../crates/verified-sim" }
 clear-sign = { path = "../../crates/clear-sign" }
 policy = { path = "../../crates/policy" }
 light-client = { path = "../../crates/light-client" }

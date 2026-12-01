@@ -1,7 +1,7 @@
 //! A real Uniswap SwapRouter02 swap (host: `dabao-host build ... --find-swap`), re-done on
 //! mainnet block 26463980. Checks the effects inspector's view of a swap.
 use sim_types::effect;
-use xous_evm::sim::simulate;
+use verified_sim::sim::simulate;
 
 const SWAP: &[u8] = include_bytes!("../fixtures/uniswap-swap.rlp");
 

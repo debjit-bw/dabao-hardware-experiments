@@ -2,7 +2,7 @@
 //! their parent state (`dabao-host build --replay <hash> --chain sepolia`). Expected values are
 //! from the on-chain receipts: the device's EVM must reproduce them exactly.
 use sim_types::effect;
-use xous_evm::sim::simulate;
+use verified_sim::sim::simulate;
 
 fn kinds(r: &sim_types::SimResult) -> Vec<u8> {
     r.effects.iter().map(|e| e.kind).collect()
@@ -63,7 +63,7 @@ fn eip1559_pays_basefee_plus_tip_not_the_cap() {
     let raw = include_bytes!("../fixtures/sepolia-eth-send.rlp");
     let mut basefee = 0u64;
     let tip = 1_000_000_000u128;
-    let r = xous_evm::sim::simulate_with(raw, |i| {
+    let r = verified_sim::sim::simulate_with(raw, |i| {
         basefee = i.block.basefee;
         i.tx.gas_price = 100_000_000_000;
         i.tx.max_priority_fee_per_gas = Some(tip);

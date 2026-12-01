@@ -232,7 +232,9 @@ This is `dabao-host send-tx`.
 
 1. Ask the board for its address.
 2. Make sure the board's light client is current (`lc-sync` does the same thing).
-3. Get the newest block the sync committee signed, with the proof.
+3. Get the newest block the sync committee signed, with the proof. Only that block's header
+   (about 600 bytes) goes to the board, never its transactions: the header's state root is
+   all the board needs.
 4. Ask the RPC node which accounts and slots the transaction touches.
 5. Fetch a Merkle proof for each, and the code of each contract.
 6. Pack all of it into one `SimInput` and send it over USB.
@@ -391,8 +393,8 @@ counts as spending its full amount.
 | Safe swap, all checks (about 160 KB) | about 1 s on the chip, 6.4 s with USB, 557 to 573 KB peak memory |
 | Load committee keys after boot | about 7 s |
 | USB speed | about 28 KB/s |
-| System image | 2,130,448 of 2,490,368 bytes |
-| Apps image | 336,640 of 893,696 bytes |
+| System image | 2,183,696 of 2,490,368 bytes |
+| Apps image | 164,608 of 893,696 bytes |
 
 ---
 
@@ -564,30 +566,31 @@ Inside `main.rs`:
 | `crates/signer/src/main.rs` | Checks it is process 3, switches on time-slicing, serves the verifier's slots (password, verifier only, never the key's), and in a second thread waits for a job, builds the hash, signs. For a Safe it signs only a DELEGATECALL to MultiSendCallOnly with three calls: begin, the call, check. `DABAO_SIGNER_ADDRESS` at build time: never create a key, refuse any other. |
 | `crates/signer/src/store.rs` | Maps the RRAM slots directly (board) or uses files (emulator). Creates, saves and loads the key. It writes the key first and a checksum header last. It never replaces a key it failed to read. **Don't change the slot layout: you would lose the account.** |
 
-### 7.6 `crates/xous-evm`: running transactions
+### 7.6 `crates/verified-sim`: running transactions
 
 No Xous code here, so it also runs on a laptop.
 
 | File | What it does |
 |---|---|
-| `crates/xous-evm/Cargo.toml` | Pins revm and the witness library from paradigmxyz/stateless. |
-| `crates/xous-evm/src/lib.rs` | Lists the four modules. |
-| `crates/xous-evm/src/chainspec.rs` | Mainnet and Sepolia fork rules, without the 690 KB genesis file. |
-| `crates/xous-evm/src/sim.rs` | The simulator. `WitnessDb` gives revm proven state only. `simulate_then` runs the transaction, then allows follow-up calls on the resulting state. |
-| `crates/xous-evm/src/effects.rs` | Turns logs and changes into effects, works out the sender's net per asset, and flags unexplained storage. Has its own unit tests. |
-| `crates/xous-evm/src/postcondition.rs` | Picks the assets, computes the smallest allowed balance changes, sets the deadline, tests the check, builds the three-call batch. |
-| `crates/xous-evm/tests/forks.rs` | Prints which fork rules are picked now. It asserts nothing beyond not crashing. |
-| `crates/xous-evm/tests/sepolia.rs` | Replays five board-signed transactions and expects the on-chain gas and log counts. |
-| `crates/xous-evm/tests/swap.rs` | Checks that real mainnet swaps are fully explained. |
-| `crates/xous-evm/tests/weth.rs` | Removes or corrupts each witness node. The result must fail or stay identical. |
-| `crates/xous-evm/fixtures/weth-transfer.rlp` | Saved request: a mainnet WETH transfer. |
-| `crates/xous-evm/fixtures/uniswap-swap.rlp` | Saved request: a mainnet swap, redone on a newer block. |
-| `crates/xous-evm/fixtures/uniswap-swap-replay.rlp` | Saved request: a mainnet swap, replayed exactly as mined. |
-| `crates/xous-evm/fixtures/sepolia-eth-send.rlp` | Saved request: an ETH send the board signed. |
-| `crates/xous-evm/fixtures/sepolia-weth-deposit.rlp` | Saved request: a wrap the board signed. |
-| `crates/xous-evm/fixtures/sepolia-weth-transfer.rlp` | Saved request: a WETH transfer the board signed. |
-| `crates/xous-evm/fixtures/sepolia-swap.rlp` | Saved request: a swap the board signed. |
-| `crates/xous-evm/fixtures/sepolia-swap-multicall.rlp` | Saved request: the same kind of swap inside a multicall. |
+| `crates/verified-sim/Cargo.toml` | Pins revm and the witness library from paradigmxyz/stateless. |
+| `crates/verified-sim/src/lib.rs` | Lists the five modules. |
+| `crates/verified-sim/src/chainspec.rs` | Mainnet and Sepolia fork rules, without the 690 KB genesis file. |
+| `crates/verified-sim/src/sim.rs` | The simulator. `WitnessDb` gives revm proven state only. `simulate_then` runs the transaction, then allows follow-up calls on the resulting state. |
+| `crates/verified-sim/src/effects.rs` | Turns logs and changes into effects, works out the sender's net per asset, and flags unexplained storage. Has its own unit tests. |
+| `crates/verified-sim/src/postcondition.rs` | Picks the assets, computes the smallest allowed balance changes, sets the deadline, tests the check, builds the three-call batch. |
+| `crates/verified-sim/src/vaults.rs` | The vault reads: the sender's share balance before and after the transaction, and `previewRedeem` of the gain on the state after it (docs/vault-value.md). |
+| `crates/verified-sim/tests/forks.rs` | Prints which fork rules are picked now. It asserts nothing beyond not crashing. |
+| `crates/verified-sim/tests/sepolia.rs` | Replays five board-signed transactions and expects the on-chain gas and log counts. |
+| `crates/verified-sim/tests/swap.rs` | Checks that real mainnet swaps are fully explained. |
+| `crates/verified-sim/tests/weth.rs` | Removes or corrupts each witness node. The result must fail or stay identical. |
+| `crates/verified-sim/fixtures/weth-transfer.rlp` | Saved request: a mainnet WETH transfer. |
+| `crates/verified-sim/fixtures/uniswap-swap.rlp` | Saved request: a mainnet swap, redone on a newer block. |
+| `crates/verified-sim/fixtures/uniswap-swap-replay.rlp` | Saved request: a mainnet swap, replayed exactly as mined. |
+| `crates/verified-sim/fixtures/sepolia-eth-send.rlp` | Saved request: an ETH send the board signed. |
+| `crates/verified-sim/fixtures/sepolia-weth-deposit.rlp` | Saved request: a wrap the board signed. |
+| `crates/verified-sim/fixtures/sepolia-weth-transfer.rlp` | Saved request: a WETH transfer the board signed. |
+| `crates/verified-sim/fixtures/sepolia-swap.rlp` | Saved request: a swap the board signed. |
+| `crates/verified-sim/fixtures/sepolia-swap-multicall.rlp` | Saved request: the same kind of swap inside a multicall. |
 
 ### 7.7 `crates/light-client`: trusting a block
 
@@ -725,23 +728,28 @@ No Xous code here, so it also runs on a laptop.
 
 ### 7.17 `docs`
 
-| File | What it covers |
-|---|---|
-| `docs/GUIDE.md` | This guide. |
-| `docs/light-client.md` | The light client, with board results. |
-| `docs/effects-inspector.md` | The effect list and the memory lessons. |
-| `docs/clear-signing.md` | The display-check rules. |
-| `docs/policy.md` | The rules and counter format. |
-| `docs/keystore-slot-claims.md` | The old keystore change and how it was attacked in tests. Superseded by the signer as process 3. |
-| `docs/xous-core-fork.md` | Each change in our xous-core fork, and why. |
-| `docs/hardware.md` | What the chip offers, what we use, and how. |
-| `docs/hash-engine.md` | Keccak-256 and SHA-256 on the chip's hash engine: how, the self-test, board timings. |
-| `docs/pke.md` | The public-key engine: what the RTL says, why it could have helped the light client, and how it hangs on our board. |
-| `docs/vault-value.md` | Vault deposits valued on the simulated state: the inflation attack, the rule, board results. |
-| `docs/custom-boot1.md` | The plan for our own boot1 and a hardware-protected key. Not done yet. |
-| `docs/safe-cosigner.md` | The Safe setup and checks. |
-| `docs/postcondition.md` | The final on-chain check. |
-| `docs/agent-wallet.md` | The agent demo and what it does and doesn't prove. |
+In reading order: a request's path through the board first, then the Safe and the agent, then
+the chip. Short path (about 20 minutes): README, light-client, vault-value, postcondition,
+hardware.
+
+| # | File | What it covers |
+|---|---|---|
+| | `docs/GUIDE.md` | This guide. Read sections 1–4 first; the rest is for looking things up. |
+| 1 | `docs/light-client.md` | Where the trusted state root and time come from, with board results. |
+| 2 | `docs/verified-simulation.md` | The witness, how the board checks it and runs one transaction in revm, and why that fits in 2 MiB. |
+| 3 | `docs/effects-inspector.md` | The effect list and the memory lessons. |
+| 4 | `docs/clear-signing.md` | The display-check rules. |
+| 5 | `docs/policy.md` | The rules and counter format. |
+| 6 | `docs/vault-value.md` | Vault deposits valued on the simulated state: the inflation attack, the rule, board results. |
+| 7 | `docs/safe-cosigner.md` | The Safe setup and checks. |
+| 8 | `docs/postcondition.md` | The final on-chain check. |
+| 9 | `docs/agent-wallet.md` | The agent demo and what it does and doesn't prove. |
+| 10 | `docs/hardware.md` | What the chip offers, what we use, and how. |
+| 11 | `docs/xous-core-fork.md` | Each change in our xous-core fork, and why. |
+| 12 | `docs/hash-engine.md` | Keccak-256 and SHA-256 on the chip's hash engine: how, the self-test, board timings. |
+| 13 | `docs/pke.md` | The public-key engine: what the RTL says, why it could have helped the light client, and how it hangs on our board. |
+| 14 | `docs/custom-boot1.md` | Our own boot1 and a hardware-protected key: built and checked, not installed (our board's boot0 rules it out). |
+| | `docs/keystore-slot-claims.md` | History: the old keystore change and how it was attacked in tests. Superseded by the signer as process 3. |
 
 ---
 
@@ -1026,7 +1034,7 @@ Leave it running. In a second terminal, in the repo:
 H=target/debug/dabao-host
 $H status --tcp 127.0.0.1:7610
 $H lc-sync --tcp 127.0.0.1:7610
-$H send crates/xous-evm/fixtures/sepolia-swap.rlp --tcp 127.0.0.1:7610
+$H send crates/verified-sim/fixtures/sepolia-swap.rlp --tcp 127.0.0.1:7610
 ```
 
 Add `--tcp` to any command to use the emulator. It has its own throwaway key, so it is not an
@@ -1041,7 +1049,7 @@ Every other command, and the environment variables: [part 15](#15-command-refere
 ### On the computer (64 tests)
 
 ```sh
-cargo test --locked -p sim-types -p xous-evm -p clear-sign -p policy -p light-client -p bao-mcp -p sce-hash -p hash-bench
+cargo test --locked -p sim-types -p verified-sim -p clear-sign -p policy -p light-client -p bao-mcp -p sce-hash -p hash-bench
 ```
 
 Name the packages like this. Some crates in the workspace are board programs.
@@ -1078,11 +1086,20 @@ Flash as usual and read the console.
 
 ```sh
 SERVICE=hash-bench GENERIC_HID=0 scripts/build-device.sh dabao-console
-SERVICE=pke-bench GENERIC_HID=0 scripts/build-device.sh dabao-console
 scripts/flash-and-log.py --until "HASH DONE" vendor/xous-core/target/riscv32imac-unknown-xous-elf/release/{loader,xous,apps}.uf2
 ```
 
 Expect 0 mismatches and `HASH DONE`. Flash the normal image again afterwards.
+
+### PKE probe, on the board
+
+```sh
+SERVICE=pke-bench GENERIC_HID=0 scripts/build-device.sh dabao-console
+scripts/flash-and-log.py --until "PKE DONE" vendor/xous-core/target/riscv32imac-unknown-xous-elf/release/{loader,xous,apps}.uf2
+```
+
+On our board it hangs on the first job (docs/pke.md), and only a chip reset starts it again.
+Flash the normal image again afterwards.
 
 ### After any change that affects signing
 
@@ -1121,7 +1138,7 @@ If it is refused as "unexplained effect", it emits an event the board doesn't kn
 ### Recognise a new kind of effect
 
 1. Add a number in `effect` in `crates/sim-types/src/lib.rs`.
-2. Detect it in `from_log` in `crates/xous-evm/src/effects.rs`. Match the exact shape.
+2. Detect it in `from_log` in `crates/verified-sim/src/effects.rs`. Match the exact shape.
 3. If it moves the sender's assets, add it to `net_for`.
 4. If it is dangerous, add a rule in `clear-sign/src/check.rs` and in `policy/src/lib.rs`.
 5. Give it a printed name in `describe` in `host/dabao-host/src/send.rs`.
@@ -1239,13 +1256,13 @@ About two hours:
 1. `crates/sim-types/src/lib.rs`: just the structs, to learn the nouns.
 2. `crates/verifier/src/main.rs`: `sign_request`, then `approve`, then `run_as`. This is the
    heart of the project.
-3. `crates/xous-evm/src/sim.rs`: how proven state reaches the EVM.
-4. `crates/xous-evm/src/effects.rs`: how raw results become effects.
+3. `crates/verified-sim/src/sim.rs`: how proven state reaches the EVM.
+4. `crates/verified-sim/src/effects.rs`: how raw results become effects.
 5. `crates/clear-sign/src/check.rs`: from the `for e in effects` loop.
 6. `crates/policy/src/lib.rs`: `evaluate`.
 7. `crates/signer/src/main.rs`: short, and worth reading fully.
 8. `crates/light-client/src/lib.rs`: `verify_header_proof`, then follow it down.
-9. `crates/xous-evm/src/postcondition.rs` with `contracts/src/DabaoPostcondition.sol`.
+9. `crates/verified-sim/src/postcondition.rs` with `contracts/src/DabaoPostcondition.sol`.
 10. `host/dabao-host/src/tx.rs`: the whole trip, seen from the computer.
 
 ---
@@ -1332,10 +1349,10 @@ $H status --tcp 127.0.0.1:7610
 | `sign <in.rlp>` | sign if every check passes. A saved request needs a still-fresh proof, so normally this is refused |
 
 ```sh
-$H send crates/xous-evm/fixtures/sepolia-swap.rlp
-$H send crates/xous-evm/fixtures/sepolia-swap.rlp --no-precheck
-DABAO_VERBOSE=1 $H send crates/xous-evm/fixtures/sepolia-eth-send.rlp
-$H sign crates/xous-evm/fixtures/sepolia-eth-send.rlp
+$H send crates/verified-sim/fixtures/sepolia-swap.rlp
+$H send crates/verified-sim/fixtures/sepolia-swap.rlp --no-precheck
+DABAO_VERBOSE=1 $H send crates/verified-sim/fixtures/sepolia-eth-send.rlp
+$H sign crates/verified-sim/fixtures/sepolia-eth-send.rlp
 ```
 
 ### 15.5 `send-tx`: from the board's own account
@@ -1552,7 +1569,7 @@ claude mcp remove dabao-wallet
 git submodule update --init vendor/xous-core
 (cd vendor/xous-core && cargo xtask install-toolkit)
 cargo build --locked -p dabao-host -p bao-mcp
-cargo test --locked -p sim-types -p xous-evm -p clear-sign -p policy -p light-client -p bao-mcp -p sce-hash -p hash-bench
+cargo test --locked -p sim-types -p verified-sim -p clear-sign -p policy -p light-client -p bao-mcp -p sce-hash -p hash-bench
 cargo test --locked -p policy a_router_is_not_a_recipient
 (cd contracts && forge build)
 (cd contracts && forge test --fork-url https://ethereum-sepolia-rpc.publicnode.com)

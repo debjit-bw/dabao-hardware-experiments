@@ -88,7 +88,7 @@ struct Run {
     updates: Vec<(usize, policy::Counter)>,
     safe: Option<sim_types::safe::State>,
     slot: Option<u64>,
-    post: Option<Result<xous_evm::postcondition::Postcondition, String>>,
+    post: Option<Result<verified_sim::postcondition::Postcondition, String>>,
 }
 
 /// `run`; with `safe_owner = Some(device)`, `tx.from` is a Safe: the call is simulated as made
@@ -116,25 +116,25 @@ fn run_as(input: &[u8], counters: &Counters, lc: &lc::LightClient, safe_owner: O
     inp.state = Vec::new();
     inp.codes = Vec::new();
     inp.keys = Vec::new();
-    let mut opts = xous_evm::sim::Options::default();
+    let mut opts = verified_sim::sim::Options::default();
     if let Some(device) = safe_owner {
         opts.as_contract = true;
         opts.reads = sim_types::safe::slots(device).iter().map(|s| (inp.tx.from, *s)).collect();
-        opts.code_hashes = xous_evm::postcondition::CODE_HASH_ACCOUNTS.to_vec();
+        opts.code_hashes = verified_sim::postcondition::CODE_HASH_ACCOUNTS.to_vec();
     }
     // the policy's limited assets on this chain are always in the postcondition
     let limited: Vec<Address> =
         POLICY.chains.iter().filter(|c| c.chain_id == inp.chain_id).flat_map(|c| c.limits.iter().map(|l| l.asset)).collect();
-    let res = xous_evm::sim::simulate_then(input, |_| {}, &opts, |r, reads, call| {
+    let res = verified_sim::sim::simulate_then(input, |_| {}, &opts, |r, reads, call| {
         // ERC-7730: what the user would be shown vs what the simulation did
         r.clear_sign = clear_sign::check(&DESCRIPTORS, inp.chain_id, &inp.tx, r.success, &r.effects);
         // vault shares valued on the simulated state, read around the postcondition's own reads
         let vaults = policy::vaults(&POLICY, inp.chain_id);
         let ok = r.success && reads.slots.len() == 6;
-        let (receipts, post) = xous_evm::vaults::around(r, &vaults, inp.tx.from, call, |call| {
+        let (receipts, post) = verified_sim::vaults::around(r, &vaults, inp.tx.from, call, |call| {
             safe_owner.filter(|_| ok).map(|device| {
                 let threshold = reads.slots[1];
-                xous_evm::postcondition::build(r, &inp.tx, device, threshold, inp.block.timestamp, &reads.code_hashes, &limited, call)
+                verified_sim::postcondition::build(r, &inp.tx, device, threshold, inp.block.timestamp, &reads.code_hashes, &limited, call)
             })
         });
         // the device's own policy: limits, fee, slippage, addresses, vault deposits

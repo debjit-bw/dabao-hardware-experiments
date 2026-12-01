@@ -12,4 +12,4 @@ alloy-rlp = { version = "0.3.16", default-features = false, features = ["derive"
 alloy-primitives = { version = "1.6.1", default-features = false, features = ["rlp"] }
 
 [dev-dependencies]
-xous-evm = { path = "../xous-evm" }
+verified-sim = { path = "../verified-sim" }

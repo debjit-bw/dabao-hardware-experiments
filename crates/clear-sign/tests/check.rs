@@ -1,4 +1,4 @@
-//! The ERC-7730 check on real mainnet transactions (fixtures from crates/xous-evm/fixtures),
+//! The ERC-7730 check on real mainnet transactions (fixtures from crates/verified-sim/fixtures),
 //! and on crafted effects that a shown display must not hide.
 use alloy_primitives::{Address, Bytes, U256, address};
 use sim_types::{ClearSign, Effect, SimInput, SimTx, effect};
@@ -8,7 +8,7 @@ const ROUTER: Address = address!("0x68b3465833fb72A70ecDF485E0e4C7bD8665Fc45");
 
 fn run(fixture: &[u8]) -> (SimInput, ClearSign) {
     let input: SimInput = alloy_rlp::Decodable::decode(&mut &fixture[..]).unwrap();
-    let r = xous_evm::sim::simulate(fixture).expect("simulates");
+    let r = verified_sim::sim::simulate(fixture).expect("simulates");
     let c = clear_sign::check(&clear_sign::builtin(), input.chain_id, &input.tx, r.success, &r.effects);
     (input, c)
 }
@@ -22,7 +22,7 @@ fn show(c: &ClearSign) -> String {
 
 #[test]
 fn weth_transfer_passes() {
-    let (_, c) = run(include_bytes!("../../xous-evm/fixtures/weth-transfer.rlp"));
+    let (_, c) = run(include_bytes!("../../verified-sim/fixtures/weth-transfer.rlp"));
     eprintln!("{}", show(&c));
     assert_eq!(c.descriptor.as_ref(), b"WETH9 (dabao-hackathon)");
     assert!(c.violations.is_empty(), "{}", show(&c));
@@ -32,7 +32,7 @@ fn weth_transfer_passes() {
 #[test]
 fn swap_exact_input_single_passes() {
     // SwapRouter02.exactInputSingle paid with ETH: the loss is tx.value, which is always shown
-    let (_, c) = run(include_bytes!("../../xous-evm/fixtures/uniswap-swap.rlp"));
+    let (_, c) = run(include_bytes!("../../verified-sim/fixtures/uniswap-swap.rlp"));
     eprintln!("{}", show(&c));
     assert_eq!(c.descriptor.as_ref(), b"Uniswap v3 Router 2");
     assert!(c.violations.is_empty(), "{}", show(&c));
@@ -62,7 +62,7 @@ fn amounts_use_the_trusted_token_list() {
 fn swap_inside_multicall_passes() {
     // the exact mainnet replay: multicall(deadline, [exactInputSingle]); the registry has no
     // multicall format, our extension checks the inner call
-    let (_, c) = run(include_bytes!("../../xous-evm/fixtures/uniswap-swap-replay.rlp"));
+    let (_, c) = run(include_bytes!("../../verified-sim/fixtures/uniswap-swap-replay.rlp"));
     eprintln!("{}", show(&c));
     assert!(c.violations.is_empty(), "{}", show(&c));
     assert!(String::from_utf8_lossy(&c.intent).starts_with("multicall: swap"));
@@ -168,9 +168,9 @@ fn revert_is_refused() {
 fn sepolia_transactions_pass() {
     // the three txs the Dabao signed on Sepolia (Amsterdam, EIP-7708 ETH logs)
     for (name, f) in [
-        ("eth send", &include_bytes!("../../xous-evm/fixtures/sepolia-eth-send.rlp")[..]),
-        ("weth deposit", &include_bytes!("../../xous-evm/fixtures/sepolia-weth-deposit.rlp")[..]),
-        ("weth transfer", &include_bytes!("../../xous-evm/fixtures/sepolia-weth-transfer.rlp")[..]),
+        ("eth send", &include_bytes!("../../verified-sim/fixtures/sepolia-eth-send.rlp")[..]),
+        ("weth deposit", &include_bytes!("../../verified-sim/fixtures/sepolia-weth-deposit.rlp")[..]),
+        ("weth transfer", &include_bytes!("../../verified-sim/fixtures/sepolia-weth-transfer.rlp")[..]),
     ] {
         let (_, c) = run(f);
         eprintln!("{name}: {}", show(&c));
@@ -183,8 +183,8 @@ fn sepolia_swaps_signed_by_the_board_pass() {
     // two Uniswap swaps (1e10 wei ETH -> USDC) the Dabao signed on Sepolia, replayed on their
     // parent state; the second is wrapped in multicall(deadline, [exactInputSingle])
     for (name, f, intent) in [
-        ("exactInputSingle", &include_bytes!("../../xous-evm/fixtures/sepolia-swap.rlp")[..], "swap"),
-        ("multicall", &include_bytes!("../../xous-evm/fixtures/sepolia-swap-multicall.rlp")[..], "multicall: swap"),
+        ("exactInputSingle", &include_bytes!("../../verified-sim/fixtures/sepolia-swap.rlp")[..], "swap"),
+        ("multicall", &include_bytes!("../../verified-sim/fixtures/sepolia-swap-multicall.rlp")[..], "multicall: swap"),
     ] {
         let (_, c) = run(f);
         assert!(c.violations.is_empty(), "{name}: {}", show(&c));

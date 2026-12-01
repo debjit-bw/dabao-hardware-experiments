@@ -15,7 +15,7 @@ xous = "0.9.71"
 xous-names = { package = "xous-api-names", version = "0.9.72" }
 log-server = { package = "xous-api-log", version = "0.1.70" }
 sim-types = { path = "../sim-types" }
-xous-evm = { path = "../xous-evm" }
+verified-sim = { path = "../verified-sim" }
 clear-sign = { path = "../clear-sign" }
 policy = { path = "../policy" }
 light-client = { path = "../light-client" }

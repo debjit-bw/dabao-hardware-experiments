@@ -1601,7 +1601,7 @@ dependencies = [
  "alloy-primitives",
  "alloy-rlp",
  "sim-types",
- "xous-evm",
+ "verified-sim",
 ]
 
 [[package]]
@@ -1804,7 +1804,7 @@ dependencies = [
  "serde_json",
  "sim-types",
  "tokio",
- "xous-evm",
+ "verified-sim",
 ]
 
 [[package]]
@@ -2080,9 +2080,9 @@ dependencies = [
  "reth-evm-ethereum",
  "stateless",
  "stateless-validator-reth",
+ "verified-sim",
  "xous",
  "xous-api-log",
- "xous-evm",
 ]
 
 [[package]]
@@ -3780,7 +3780,7 @@ dependencies = [
  "alloy-rlp",
  "clear-sign",
  "sim-types",
- "xous-evm",
+ "verified-sim",
 ]
 
 [[package]]
@@ -6154,6 +6154,24 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "ba73ea9cf16a25df0c8caa16c51acb937d5712a8429db78a3ee29d5dcacd3a65"
 
 [[package]]
+name = "verified-sim"
+version = "0.1.0"
+dependencies = [
+ "alloy-consensus",
+ "alloy-eips",
+ "alloy-evm",
+ "alloy-genesis",
+ "alloy-primitives",
+ "alloy-rlp",
+ "reth-chainspec",
+ "reth-primitives-traits",
+ "revm",
+ "sim-types",
+ "stateless",
+ "tries",
+]
+
+[[package]]
 name = "verifier"
 version = "0.1.0"
 dependencies = [
@@ -6166,10 +6184,10 @@ dependencies = [
  "policy",
  "sce-hash",
  "sim-types",
+ "verified-sim",
  "xous",
  "xous-api-log",
  "xous-api-names",
- "xous-evm",
 ]
 
 [[package]]
@@ -6548,24 +6566,6 @@ dependencies = [
  "xous-api-names",
  "xous-ipc",
  "xous-semver",
-]
-
-[[package]]
-name = "xous-evm"
-version = "0.1.0"
-dependencies = [
- "alloy-consensus",
- "alloy-eips",
- "alloy-evm",
- "alloy-genesis",
- "alloy-primitives",
- "alloy-rlp",
- "reth-chainspec",
- "reth-primitives-traits",
- "revm",
- "sim-types",
- "stateless",
- "tries",
 ]
 
 [[package]]

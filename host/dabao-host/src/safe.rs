@@ -212,17 +212,17 @@ fn local_device(raw: &[u8], input: &SimInput, device: Address) -> Result<std::re
     let pol = policy::builtin();
     let limited: Vec<Address> =
         pol.chains.iter().filter(|c| c.chain_id == input.chain_id).flat_map(|c| c.limits.iter().map(|l| l.asset)).collect();
-    let opts = xous_evm::sim::Options {
+    let opts = verified_sim::sim::Options {
         as_contract: true,
         reads: safe::slots(device).iter().map(|x| (input.tx.from, *x)).collect(),
-        code_hashes: xous_evm::postcondition::CODE_HASH_ACCOUNTS.to_vec(),
+        code_hashes: verified_sim::postcondition::CODE_HASH_ACCOUNTS.to_vec(),
     };
-    let res = xous_evm::sim::simulate_then(raw, |_| {}, &opts, |r, reads, call| {
+    let res = verified_sim::sim::simulate_then(raw, |_| {}, &opts, |r, reads, call| {
         r.clear_sign = clear_sign::check(&descriptors, input.chain_id, &input.tx, r.success, &r.effects);
         let vaults = policy::vaults(&pol, input.chain_id);
-        let (receipts, post) = xous_evm::vaults::around(r, &vaults, input.tx.from, call, |call| {
+        let (receipts, post) = verified_sim::vaults::around(r, &vaults, input.tx.from, call, |call| {
             r.success.then(|| {
-                xous_evm::postcondition::build(r, &input.tx, device, reads.slots[1], input.block.timestamp, &reads.code_hashes, &limited, call)
+                verified_sim::postcondition::build(r, &input.tx, device, reads.slots[1], input.block.timestamp, &reads.code_hashes, &limited, call)
             })
         });
         r.policy = policy::evaluate(&pol, &[], &descriptors, input, r, &receipts).check;
@@ -307,7 +307,7 @@ async fn preflight(p: &impl Provider, s: Address, safe_data: &Bytes) -> Result<s
     Ok(Err(if ret.is_empty() {
         "a call in the batch reverts (MultiSendCallOnly drops the reason): the call or the postcondition".into()
     } else {
-        xous_evm::postcondition::revert_reason(ret)
+        verified_sim::postcondition::revert_reason(ret)
     }))
 }
 

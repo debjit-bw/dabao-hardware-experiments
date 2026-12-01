@@ -31,8 +31,8 @@ signatures published by a reverted transaction expire. Nothing untracked is cove
 |---|---|
 | MultiSendCallOnly | Canonical address. Its code hash `0xecd5…9939` (same on mainnet and Sepolia) is checked in the verified witness. Its batch can only CALL, so the DELEGATECALL can't run arbitrary code as the Safe. |
 | DabaoPostcondition | Deployed with the deterministic CREATE2 deployer (salt 0) at `0x0435…b26D`, so the address commits to the init code (compiler settings are pinned in `contracts/foundry.toml`). Its code hash is also checked in the witness. This matters: a call to an address without code *succeeds*, which would make the check a no-op. Stateless, no owner, no upgrade path. |
-| The changes | The device reads `balances(...)` on the pre- and post-state and runs `verify(...)`, the same check, on the simulated post-state (revm with a `CacheDB` over the verified trie: `xous_evm::sim::simulate_then`). It co-signs only if the check passes there. |
-| The batch | Built by the verifier (`xous_evm::postcondition::build`). The signer re-checks the shape before hashing: DELEGATECALL only to MultiSendCallOnly, value 0, exactly [begin, call, check]. A bare Safe call (operation CALL) is no longer signed at all. |
+| The changes | The device reads `balances(...)` on the pre- and post-state and runs `verify(...)`, the same check, on the simulated post-state (revm with a `CacheDB` over the verified trie: `verified_sim::sim::simulate_then`). It co-signs only if the check passes there. |
+| The batch | Built by the verifier (`verified_sim::postcondition::build`). The signer re-checks the shape before hashing: DELEGATECALL only to MultiSendCallOnly, value 0, exactly [begin, call, check]. A bare Safe call (operation CALL) is no longer signed at all. |
 
 The host checks that the batch's middle call is exactly the requested one, prints what the
 postcondition asserts, compares the SafeTx hash with the Safe's own `getTransactionHash`

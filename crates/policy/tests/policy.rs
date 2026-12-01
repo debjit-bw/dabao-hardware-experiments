@@ -1,4 +1,4 @@
-//! The signing policy on real Sepolia transactions the Dabao signed (crates/xous-evm/fixtures),
+//! The signing policy on real Sepolia transactions the Dabao signed (crates/verified-sim/fixtures),
 //! with the firmware's policy and with small crafted policies.
 use alloy_primitives::{Address, Bytes, U256, address};
 use policy::{ChainPolicy, Counter, Limit, Outcome, Policy, counter_id, evaluate};
@@ -12,7 +12,7 @@ const DEAD: Address = address!("0x000000000000000000000000000000000000dEaD");
 
 fn sim(fixture: &[u8]) -> (SimInput, SimResult) {
     let input: SimInput = alloy_rlp::Decodable::decode(&mut &fixture[..]).unwrap();
-    let mut r = xous_evm::sim::simulate(fixture).unwrap();
+    let mut r = verified_sim::sim::simulate(fixture).unwrap();
     r.clear_sign = clear_sign::check(&clear_sign::builtin(), input.chain_id, &input.tx, r.success, &r.effects);
     (input, r)
 }
@@ -58,7 +58,7 @@ fn apply(counters: &mut [Counter], o: &Outcome) {
 #[test]
 fn firmware_policy_passes_the_board_eth_send_and_counts_it() {
     let p = policy::builtin();
-    let (input, r) = sim(include_bytes!("../../xous-evm/fixtures/sepolia-eth-send.rlp"));
+    let (input, r) = sim(include_bytes!("../../verified-sim/fixtures/sepolia-eth-send.rlp"));
     let o = eval(&p, &fresh(&p), &input, &r);
     eprintln!("{}", text(&o));
     assert!(o.check.violations.is_empty(), "{}", text(&o));
@@ -74,7 +74,7 @@ fn firmware_policy_passes_the_board_eth_send_and_counts_it() {
 fn daily_limit_accumulates_and_resets_the_next_day() {
     // 0.001 ETH + ~0.00003 max fee per send; limit 0.0025 -> two pass, the third is refused
     let p = small("0.0025", None);
-    let (mut input, r) = sim(include_bytes!("../../xous-evm/fixtures/sepolia-eth-send.rlp"));
+    let (mut input, r) = sim(include_bytes!("../../verified-sim/fixtures/sepolia-eth-send.rlp"));
     let mut counters = fresh(&p);
     for n in 0..2 {
         let o = eval(&p, &counters, &input, &r);
@@ -91,7 +91,7 @@ fn daily_limit_accumulates_and_resets_the_next_day() {
 
 #[test]
 fn chain_without_a_policy_is_refused() {
-    let (input, r) = sim(include_bytes!("../../xous-evm/fixtures/weth-transfer.rlp")); // mainnet
+    let (input, r) = sim(include_bytes!("../../verified-sim/fixtures/weth-transfer.rlp")); // mainnet
     let o = eval(&policy::builtin(), &[], &input, &r);
     assert!(text(&o).contains("no policy for chain 1"), "{}", text(&o));
 }
@@ -99,7 +99,7 @@ fn chain_without_a_policy_is_refused() {
 #[test]
 fn asset_without_a_limit_is_refused() {
     // a WETH transfer under a policy with only an ETH limit
-    let (input, r) = sim(include_bytes!("../../xous-evm/fixtures/sepolia-weth-transfer.rlp"));
+    let (input, r) = sim(include_bytes!("../../verified-sim/fixtures/sepolia-weth-transfer.rlp"));
     let o = eval(&small("1", None), &[], &input, &r);
     assert!(text(&o).contains("no daily limit"), "{}", text(&o));
     let o = eval(&small("1", Some("0.01")), &fresh(&small("1", Some("0.01"))), &input, &r);
@@ -111,7 +111,7 @@ fn asset_without_a_limit_is_refused() {
 #[test]
 fn slippage_cap_refuses_a_loose_minimum() {
     // the board's swap: minimum is 10.32% below the simulation; the firmware policy allows 3%
-    let (input, r) = sim(include_bytes!("../../xous-evm/fixtures/sepolia-swap.rlp"));
+    let (input, r) = sim(include_bytes!("../../verified-sim/fixtures/sepolia-swap.rlp"));
     let o = eval(&policy::builtin(), &fresh(&policy::builtin()), &input, &r);
     assert!(text(&o).contains("slippage: minimum 0.000252 USDC is 1032 bps"), "{}", text(&o));
     // with a 15% cap it passes, and spends ETH (value + fee), nothing else
@@ -124,7 +124,7 @@ fn slippage_cap_refuses_a_loose_minimum() {
 
 #[test]
 fn address_rules_and_fee_cap() {
-    let (input, r) = sim(include_bytes!("../../xous-evm/fixtures/sepolia-eth-send.rlp"));
+    let (input, r) = sim(include_bytes!("../../verified-sim/fixtures/sepolia-eth-send.rlp"));
     let mut p = small("1", None);
     p.chains[0].contracts = vec![ROUTER, WETH];
     let o = eval(&p, &fresh(&p), &input, &r);
@@ -139,7 +139,7 @@ fn address_rules_and_fee_cap() {
 #[test]
 fn allowances_count_as_spending() {
     // an unlimited WETH approval is refused by any finite limit, even with no tokens moving
-    let (input, mut r) = sim(include_bytes!("../../xous-evm/fixtures/sepolia-weth-transfer.rlp"));
+    let (input, mut r) = sim(include_bytes!("../../verified-sim/fixtures/sepolia-weth-transfer.rlp"));
     let me = input.tx.from;
     r.effects.retain(|e| e.kind == effect::GAS_FEE);
     r.effects.push(Effect { kind: effect::ERC20_APPROVAL, contract: WETH, from: me, to: ROUTER, amount: U256::MAX, extra: Bytes::new() });
@@ -169,7 +169,7 @@ fn counter_slots_round_trip_and_reject_other_limits() {
 fn swap_under_a_loose_cap() -> (Policy, SimInput, SimResult) {
     let mut p = policy::builtin();
     p.chains[0].max_slippage_bps = 1_500;
-    let (input, r) = sim(include_bytes!("../../xous-evm/fixtures/sepolia-swap.rlp"));
+    let (input, r) = sim(include_bytes!("../../verified-sim/fixtures/sepolia-swap.rlp"));
     assert!(eval(&p, &fresh(&p), &input, &r).check.violations.is_empty(), "the honest swap passes");
     (p, input, r)
 }
@@ -211,7 +211,7 @@ fn a_second_swap_and_a_loose_maximum_are_refused() {
 
 #[test]
 fn plain_eth_to_a_callable_contract_is_refused() {
-    let (mut input, mut r) = sim(include_bytes!("../../xous-evm/fixtures/sepolia-eth-send.rlp"));
+    let (mut input, mut r) = sim(include_bytes!("../../verified-sim/fixtures/sepolia-eth-send.rlp"));
     input.tx.to = ROUTER;
     r.clear_sign.addresses = vec![ROUTER];
     let p = policy::builtin();
@@ -223,7 +223,7 @@ const VAULT: Address = address!("0x00000000000000000000000000000000000Fa017");
 /// A 0.0001 ETH deposit into VAULT (the ETH send fixture, re-aimed): the effects a deposit has,
 /// and a policy that may call VAULT and lists it as a vault (or not).
 fn deposit(listed: bool) -> (Policy, SimInput, SimResult) {
-    let (mut input, mut r) = sim(include_bytes!("../../xous-evm/fixtures/sepolia-eth-send.rlp"));
+    let (mut input, mut r) = sim(include_bytes!("../../verified-sim/fixtures/sepolia-eth-send.rlp"));
     let me = input.tx.from;
     input.tx.to = VAULT;
     input.tx.data = Bytes::from_static(&[0xf3, 0x40, 0xfa, 0x01]);

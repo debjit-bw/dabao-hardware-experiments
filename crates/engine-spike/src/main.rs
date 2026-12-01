@@ -6,7 +6,7 @@
 //! compared byte-for-byte against the expected output. Reports wall time and
 //! peak heap.
 
-use xous_evm::sim;
+use verified_sim::sim;
 
 use std::{
     alloc::{GlobalAlloc, Layout, System},
@@ -40,7 +40,7 @@ static GLOBAL: Counting = Counting;
 const SMOKE_IN: &[u8] = include_bytes!("../fixtures/guest-smoke.in.ssz");
 const SMOKE_OUT: &[u8] = include_bytes!("../fixtures/guest-smoke.out.ssz");
 /// Stage 3: WETH transfer(0x..dEaD, 1) on mainnet state; see host/witness-gen.
-const WETH_TRANSFER: &[u8] = include_bytes!("../../xous-evm/fixtures/weth-transfer.rlp");
+const WETH_TRANSFER: &[u8] = include_bytes!("../../verified-sim/fixtures/weth-transfer.rlp");
 
 /// Runs `f`, returning its result, wall time and peak heap above the starting level.
 fn measure<T>(f: impl FnOnce() -> T) -> (T, std::time::Duration, usize) {

@@ -2,7 +2,7 @@
 //! and fail-closed behaviour when the witness is incomplete or the state root is wrong.
 use alloy_primitives::{U256, address, b256};
 use alloy_rlp::Decodable as _;
-use xous_evm::sim::{simulate, simulate_with};
+use verified_sim::sim::{simulate, simulate_with};
 
 const WETH_TRANSFER: &[u8] = include_bytes!("../fixtures/weth-transfer.rlp");
 const WETH: alloy_primitives::Address = address!("0xC02aaA39b223FE8D0A0e5C4F27eAD9083C756Cc2");

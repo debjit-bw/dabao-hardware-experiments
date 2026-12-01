@@ -9,7 +9,7 @@ The rule here doesn't use events. After simulating a deposit, the board asks the
 simulated state after the transaction, what the shares the sender just gained redeem for. It
 refuses if they are worth less than what was paid, beyond the policy's slippage allowance.
 
-Code: `crates/xous-evm/src/vaults.rs` (the reads), `crates/policy/src/lib.rs` (the rule),
+Code: `crates/verified-sim/src/vaults.rs` (the reads), `crates/policy/src/lib.rs` (the rule),
 `contracts/src/DemoVault.sol` (the demo vault), `demo/vault/` (the attack).
 
 ## The attack it stops: share inflation

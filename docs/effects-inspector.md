@@ -3,7 +3,7 @@
 Turns a simulation's raw output (every log, every account's balance / nonce / storage
 before → after) into a short list of **effects** a policy or an ERC-7730 check can reason
 about: "0.000438 ETH out, 13.40 TOKEN in", "allowance granted to X", "ownership moved to Y".
-Runs on the device inside the verifier (`crates/xous-evm/src/effects.rs`, a pure function,
+Runs on the device inside the verifier (`crates/verified-sim/src/effects.rs`, a pure function,
 host-testable); the wire type is `sim_types::Effect`, kinds in `sim_types::effect`.
 
 ## Where ERC-7730 fits (and where it doesn't)
@@ -75,10 +75,10 @@ that, and `NET_GAIN`/`NET_LOSS` give the "you pay X, you get Y" view a 7730 swap
 
 ## Tests
 
-- Unit tests (`cargo test -p xous-evm`): every recognised event, ETH transfer with gas and tip,
+- Unit tests (`cargo test -p verified-sim`): every recognised event, ETH transfer with gas and tip,
   silent storage writes and unknown events → unexplained, malformed events not trusted, a
   synthetic V2 swap paid in ETH (wrap + Sync + Swap → no unexplained, correct sender net).
-- Real mainnet fixtures (`crates/xous-evm/fixtures/`, built with `dabao-host build`):
+- Real mainnet fixtures (`crates/verified-sim/fixtures/`, built with `dabao-host build`):
   - `weth-transfer.rlp`: gas fee, one ERC-20 transfer, sender net −1 WETH.
   - `uniswap-swap.rlp` ("redo now", SwapRouter02, ETH → token via WETH and a V3 pool): no
     unexplained storage; sender net −`tx.value` ETH, +13.40 of the output token.
