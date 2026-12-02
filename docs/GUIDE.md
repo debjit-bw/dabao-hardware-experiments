@@ -1,7 +1,8 @@
 # The complete guide to this repo
 
-This guide explains the whole project in plain English: what it is, how it works, what every
-file does, and how to build, run and change it. You don't need to know Xous or much Ethereum.
+Welcome! This guide walks you through the whole project: what it is, how it works, what every
+file does, and how to build, run and change it. You don't need to know Xous, and only a little
+Ethereum. New words are explained in part 2.
 
 **How to read it**
 
@@ -15,7 +16,7 @@ file does, and how to build, run and change it. You don't need to know Xous or m
 | look up any command | [part 15](#15-command-reference) |
 | fix something that broke | part 13 |
 
-Part 6 lists the known security holes. Read it before you trust the board with anything.
+Part 6 lists the known security holes. Please read it before you trust the board with anything.
 
 ---
 
@@ -41,10 +42,10 @@ Part 6 lists the known security holes. Read it before you trust the board with a
 
 ## 1. The idea in one minute
 
-A normal hardware wallet signs what it is given. It can't tell what a transaction will really
-do, so it has to trust the computer it is plugged into.
+A normal hardware wallet signs what it's given. It can't tell what a transaction will really
+do, so it has to trust the computer it's plugged into.
 
-This project puts the checking on the chip. Before the board signs, it:
+This project moves that checking onto the chip. Before the board signs anything, it:
 
 1. **finds out what the blockchain looks like**, by checking signatures from Ethereum's
    validators;
@@ -53,11 +54,11 @@ This project puts the checking on the chip. Before the board signs, it:
 4. **applies the owner's rules**, such as "no more than 0.005 ETH a day";
 5. **signs**, in a separate process that is the only one holding the key.
 
-The same board can be one owner of a shared wallet (a Safe) used by an AI agent. The agent
-suggests payments, and the board decides whether to add its signature.
+The same board can also be one of the owners of a shared wallet (a Safe) that an AI agent
+uses. The agent suggests payments, and the board decides whether to add its signature.
 
-It is a hackathon prototype. It runs on a real board and has sent real Sepolia (test network)
-transactions. It is not safe for real money.
+It's a hackathon prototype. It runs on a real board and has sent real transactions on Sepolia,
+Ethereum's test network. It isn't safe for real money yet.
 
 ---
 
@@ -72,7 +73,7 @@ transactions. It is not safe for real money.
 | SRAM | The chip's working memory. 2 MiB, shared by everything. |
 | Xous | The operating system. Programs are separate processes that talk by sending messages. |
 | MMU | The hardware that stops one process from reading another's memory. |
-| Keystore | A Xous service that stores small secrets in numbered 32-byte "app slots". |
+| Keystore | A Xous service that stores small secrets in numbered 32-byte "app slots". Our image leaves it out (see part 3). |
 | boot1 | The bootloader. New firmware is flashed through it. |
 | UF2 | The firmware file format that boot1 accepts. |
 | HID | A simple kind of USB device. The board talks to the computer this way. |
@@ -166,20 +167,23 @@ transactions. It is not safe for real money.
 
 ### Why three processes
 
-- **Transport** reads bytes from an untrusted computer, which is where bugs get exploited. So
-  it holds nothing valuable and understands almost nothing.
-- **Verifier** does all the hard thinking. It has no key.
-- **Signer** has the key and does almost nothing else. Nobody can send it a signing request.
-  It asks the verifier for work and waits. It's also the only process that can reach the
-  board's storage slots, and it keeps the verifier's counters for it.
+The idea is to keep the dangerous parts and the valuable parts apart:
 
-Separate processes only help if the key can't be fetched another way. Upstream, a keystore
-process reads and writes the storage slots for anyone who asks. Our image leaves it out: the
-signer runs as process 3 in its place, the one number the chip's storage hardware trusts, and
-maps the slots itself at boot. The kernel gives each page to one process only, so nobody else
-can map them. The verifier gets its spending counters and light-client state from the signer,
-with a password made fresh at every boot that only the verifier receives. The signer never
-serves the key's slots. Details: `docs/xous-core-fork.md`, section 4.
+- **Transport** reads bytes from an untrusted computer, and that's where attackers usually
+  find bugs. So it holds nothing valuable and understands as little as possible.
+- **Verifier** does all the hard thinking, but it has no key.
+- **Signer** has the key and does very little else. Nobody can send it a signing request;
+  instead it asks the verifier for work and waits. It's also the only process that can reach
+  the board's storage slots, so it looks after the verifier's counters too.
+
+Separate processes only help if there's no other way to fetch the key. In upstream Xous, a
+keystore process reads and writes the storage slots for anyone who asks. Our image leaves it
+out. The signer takes its place as process 3, the one process the chip's storage hardware
+trusts, and maps the slots itself at boot. The kernel gives each page to just one process, so
+nobody else can map them after that. The verifier gets its spending counters and light-client
+state from the signer, using a password that's made fresh at every boot and given only to the
+verifier. The signer never hands out the key's slots. Details: `docs/xous-core-fork.md`,
+section 4.
 
 ### Who is trusted for what
 
@@ -221,8 +225,9 @@ If you change `crates/sim-types`, flash both `xous.uf2` and `apps.uf2`, and rebu
 5. The verifier loads the spending counters and light-client state through the signer.
 6. Only now does the transport start reading USB.
 
-The committee's 512 public keys live in RAM, so the host uploads them again after each boot.
-The board accepts them only if they hash to the root it saved. This takes about 7 seconds.
+The committee's 512 public keys are kept in RAM, so they're gone after a reboot and the host
+uploads them again. The board accepts them only if they hash to the root it saved. This takes
+about 7 seconds.
 
 ### 4.2 A normal transaction from the board's own account
 
@@ -261,7 +266,7 @@ This is `dabao-host send-tx`.
 
 ### 4.3 The gates, in the order they are reported
 
-The board signs only if every answer is yes.
+Think of these as a series of gates. The board signs only if every answer is yes.
 
 | # | Question | If no, you see |
 |---|---|---|
@@ -309,10 +314,11 @@ This is `dabao-host safe send`.
 About every 27 hours:
 
 1. The old committee signs a block whose state names the next committee.
-2. The host sends that signature, the next committee and a Merkle branch.
-3. The board checks both, saves the new root and period, and switches.
+2. The host sends the board that signature, the next committee and a Merkle branch linking them.
+3. The board checks both, saves the new committee's root and period, and switches over.
 
-The host only carries the data. After a long gap, `lc-sync` walks forward one period at a time.
+The host only carries the data; it can't choose the committee. If the board has been offline
+for a while, `lc-sync` walks it forward one period at a time.
 
 ### 4.6 An AI agent
 
@@ -400,8 +406,9 @@ counts as spending its full amount.
 
 ## 6. What it can't do, and known holes
 
-"Reproduced" means shown on a local fork or in a test. "From the code" means found by reading,
-not yet demonstrated.
+We'd rather you hear about the weak spots from us. "Reproduced" means we showed it on a local
+fork or in a test. "From the code" means we found it by reading the code but haven't
+demonstrated it yet.
 
 ### Serious
 
@@ -847,15 +854,15 @@ scripts/build-device.sh
 
 The first builds the computer side, the second the board's firmware.
 
-Expect 5 to 20 minutes the first time, depending mostly on the network. `rustup default`
-changes your machine's default Rust. Image sizes vary by a few KB with the checkout path,
-because paths end up in the binaries.
+Expect 5 to 20 minutes the first time, mostly spent downloading. Note that `rustup default`
+changes your machine's default Rust. Image sizes vary by a few KB depending on where you
+checked out the repo, because file paths end up in the binaries.
 
 The firmware appears in `vendor/xous-core/target/riscv32imac-unknown-xous-elf/release/` as
 `loader.uf2`, `xous.uf2` and `apps.uf2`.
 
-Don't run `rustup update` casually. The Xous sysroot belongs to one exact Rust version. After
-changing version, run `install-toolkit` again.
+Be careful with `rustup update`: the Xous sysroot is built for one exact Rust version. If you
+do change version, run `install-toolkit` again.
 
 ### Set up flashing
 
@@ -921,8 +928,8 @@ H=target/debug/dabao-host
 `--chain sepolia` picks a free Sepolia RPC. **Without it the default RPC is mainnet.**
 Amounts given to `dabao-host` are in wei. If `RPC_URL` is set it wins, and `--chain` is ignored.
 
-Code blocks here have no `#` comments on purpose: macOS's zsh passes them to the program as
-arguments. [Part 15](#15-command-reference) lists every command.
+You'll notice the code blocks here have no `#` comments. That's on purpose: if you paste them,
+macOS's zsh passes the comments to the program as arguments. [Part 15](#15-command-reference) lists every command.
 
 ### After plugging in
 
@@ -946,7 +953,7 @@ loading the committee and catching up.
 $H send-tx --chain sepolia --to 0x000000000000000000000000000000000000dEaD --value 1
 ```
 
-This signs but does not send. It still uses up daily budget. Add `--broadcast` to send, or
+This signs but doesn't send. It still counts against the daily budget. Add `--broadcast` to send, or
 `--legacy` for an old-style transaction.
 
 ### A swap
@@ -992,8 +999,9 @@ scripts/mcp-call.py propose_tx \
   '{"to":"0x000000000000000000000000000000000000dEaD","value_eth":"0.0001","reason":"test"}'
 ```
 
-`propose_tx` really sends unless `BAO_MCP_DRY_RUN=1`. An agent that also has a shell or file
-access on this computer can read both Safe keys, so don't rely on this setup for protection.
+`propose_tx` really sends unless `BAO_MCP_DRY_RUN=1`. One caution: an agent that also has a
+shell or file access on this computer can read both Safe keys, so in this setup the board isn't
+protecting you from that agent.
 
 ### The demos
 
@@ -1052,7 +1060,8 @@ Every other command, and the environment variables: [part 15](#15-command-refere
 cargo test --locked -p sim-types -p verified-sim -p clear-sign -p policy -p light-client -p bao-mcp -p sce-hash -p hash-bench
 ```
 
-Name the packages like this. Some crates in the workspace are board programs.
+List the packages like this rather than testing the whole workspace, because some crates are
+board-only programs that don't build for a laptop.
 
 ### Contracts (10 tests, uses a Sepolia fork)
 
@@ -1212,6 +1221,8 @@ alone is unsafe.
 
 ## 13. When something goes wrong
 
+Find the message you see in the left column.
+
 | You see | Cause | Do |
 |---|---|---|
 | `no Dabao vendor HID interface` | The board is in boot1, unplugged, or runs a console image. | Type `boot` on the boot1 console, or flash the normal image. |
@@ -1251,7 +1262,7 @@ alone is unsafe.
 
 ## 14. A good order to read the code in
 
-About two hours:
+If you want to understand the code itself, this order takes about two hours:
 
 1. `crates/sim-types/src/lib.rs`: just the structs, to learn the nouns.
 2. `crates/verifier/src/main.rs`: `sign_request`, then `approve`, then `run_as`. This is the
@@ -1269,7 +1280,7 @@ About two hours:
 
 ## 15. Command reference
 
-Every command in the repo, with options and examples. Run everything from the repo root.
+Every command in the repo, with its options and examples. Run everything from the repo root.
 
 **What a command can do is marked like this:**
 

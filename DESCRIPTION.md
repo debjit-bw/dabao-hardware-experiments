@@ -1,240 +1,265 @@
 # A hardware wallet that checks before it signs
 
-**Built on the Baochip Dabao.** The board runs every Ethereum transaction itself, on state it
-has proven, before it agrees to sign it.
+**Built on the Baochip.** Before this board signs an Ethereum transaction, it runs the
+transaction itself, on chain state it has checked itself, and looks at what would actually
+happen.
 
-Most hardware wallets sign what they're told. The laptop builds a transaction, the wallet
-shows a hash or a few decoded fields, and a person presses a button. Everything that decides
-what the transaction *does* (the contract code, the token balances, the state of the chain)
-stays on the untrusted side. In February 2025, Bybit's multisig signers approved what their
-screens showed as a routine transfer. It handed control of the wallet to the attackers, and
-about $1.5 billion was gone. The signing devices did their job. They had no way of knowing
-what they were signing.
+A typical hardware wallet keeps your key safe, but it doesn't know much about what it's
+signing. Your laptop builds the transaction. The wallet shows you a hash, or a few decoded
+fields, and you press a button. The things that decide what the transaction will really do
+(the contract's code, the balances, the current state of the chain) are all on the laptop
+side, and the wallet takes the laptop's word for them.
 
-This project moves that knowledge onto the device. The Dabao has a 350 MHz RISC-V core with an
-MMU, 2 MiB of RAM and 4 MiB of on-chip RRAM. That turned out to be enough to run a light
-client, a Merkle-proof verifier and a full EVM, all on the chip, in under a second per
-transaction.
+This has gone badly wrong before. In February 2025 the exchange Bybit lost nearly $1.5 billion
+in ETH from its multisig cold wallet. Its signers thought they were approving a routine
+transfer, and that's what their screens showed. The app they used had been tampered with, and
+what they actually signed handed control of the wallet to the attackers. Their hardware
+wallets signed it, because they had no way to tell what it would do.
 
-Below is how it came together, one problem at a time.
+So we asked: could the signing device find out for itself? The Dabao has a 350 MHz RISC-V
+processor with an MMU, 2 MiB of RAM and 4 MiB of on-chip storage (RRAM). It turns out that's
+enough to run an Ethereum light client, check Merkle proofs and run a full EVM on the chip, in
+under a second per transaction.
+
+Here's how it fits together. Each step fixes a gap the previous one leaves.
 
 ---
 
 ## How it works, step by step
 
-### 1. Run the transaction, don't trust a description of it
+### 1. Run the transaction
 
-A transaction is just calldata. What it does depends on the contract code and the state it
-meets. The only way to know is to run it.
+A transaction is mostly calldata: "call this function with these arguments". What it does
+depends on the code it reaches and the state that code reads. A short description can't tell
+you that reliably. Running it can.
 
-So the board runs it. It carries [revm](https://github.com/bluealloy/revm), the EVM used by
-reth and Foundry, compiled for Xous. Every transaction goes through it before signing. The
-result is the truth: every balance and storage slot before and after, every event, the gas,
-and whether it reverts.
+So the board carries [revm](https://github.com/bluealloy/revm), the Rust EVM used by reth and
+Foundry, compiled for Xous, the operating system on the chip. Every transaction runs through it
+before signing. Afterwards the board knows whether it succeeds, how much gas it uses, which
+events it emits, and every balance and storage value it changes.
 
-### 2. Prove the state it runs on
+### 2. Check the state it runs on
 
-Running a transaction on state the laptop made up proves nothing. A malicious laptop could
-invent a world where a drain looks like a harmless transfer.
+Running a transaction only helps if the state is real. A hacked laptop could invent a world in
+which draining your wallet looks like a small payment.
 
-Ethereum state is a Merkle tree, and every block header commits to its root. So the laptop
-sends the **parent block's header** plus Merkle proofs for **just the accounts and storage
-slots this one transaction touches** (found with `eth_createAccessList`, fetched with
-`eth_getProof`). The board rebuilds a sparse tree from those proofs and checks every node
-against the header's state root. If the transaction reads anything that isn't proven, the
-simulation stops with an error. It never quietly treats missing data as zero.
+Ethereum makes this checkable. All of its state sits in a Merkle tree, and every block header
+contains the tree's root hash. So the laptop sends the board two things:
 
-That's why it fits on a microcontroller. The board never needs a whole block, only a slice:
-17 KB for wrapping ETH, 160 KB for a Uniswap swap from a Safe, peaking at under 600 KB of
-RAM. → [docs/verified-simulation.md](docs/verified-simulation.md)
+- the header of the latest block, about 600 bytes;
+- Merkle proofs for only the accounts and storage slots this transaction touches. The laptop
+  finds them with `eth_createAccessList` and fetches them with `eth_getProof`.
 
-### 3. Prove the header: a light client on the chip
+The board checks every proof against the root in the header. If the transaction tries to read
+something that wasn't proven, the simulation stops with an error. It never guesses, and it never
+quietly reads a missing value as zero.
 
-Now everything hangs on the header. Who says it's real?
+This is also why it fits on a small chip: the board never sees a whole block, only the slice
+of state one transaction needs. A wrap of ETH needs about 17 KB; a Uniswap swap from a Safe
+about 160 KB, and that's the heaviest case, peaking just under 600 KB of RAM. More in
+[docs/verified-simulation.md](docs/verified-simulation.md).
 
-Ethereum's answer is the **sync committee**: 512 validators who sign each new block. The board
-checks their aggregate BLS signature itself. It carries one hash in its firmware (a committee
-from a finalized checkpoint) and from there follows the chain forward, verifying each
-committee hand-over every ~27 hours. For each transaction it checks:
+### 3. Check the header with a light client
 
-- the committee's signature over a beacon block header (2/3 of 512 must sign);
-- a Merkle branch from that beacon header down to the execution block hash;
-- that the header the laptop sent hashes to exactly that block hash.
+Now everything depends on that block header being real, so the board checks it too.
 
-The BLS pairing check takes about 0.7 s on the chip. As a bonus, the proven header gives the
-board **trusted time**, which its daily spending limits run on. A ratchet in RRAM stops a
-laptop from rolling it back to an older block. → [docs/light-client.md](docs/light-client.md)
+Ethereum has a way to do this without downloading the chain. A group of 512 validators, the
+**sync committee**, signs each new block. Their signatures combine into one BLS signature that
+the board can check. A new committee takes over about every 27 hours, and the old one signs the
+hand-over.
 
-At this point the board knows what the transaction does on the real chain, and it didn't take
-anyone's word for it.
+The firmware contains a single hash: the fingerprint of one committee we took from a finalized
+checkpoint. From there the board follows the hand-overs forward, saving its position in RRAM.
+For each transaction it checks that:
 
-### 4. Turn raw changes into something a person can read
+- at least two-thirds of the committee signed a beacon block;
+- a short Merkle branch links that beacon block to the execution block's hash;
+- the header the laptop sent hashes to exactly that block hash.
 
-Storage slot changes aren't useful to a human or to a rule. The **effects inspector** turns
-them into effects: "0.0001 ETH out", "0.45 USDC in", "allowance granted to X", "ownership
-moved to Y", "proxy upgraded". It understands ERC-20, NFTs, Permit2, WETH, Uniswap v2 and v3
-swaps, and ownership and proxy events. It also works out the sender's net gain or loss per
-asset. → [docs/effects-inspector.md](docs/effects-inspector.md)
+The signature check takes about 0.7 seconds on the chip. A checked header also gives the board
+a trustworthy time, which its daily spending limits use, and the board refuses any block older
+than the last one it signed on, so a laptop can't send it back in time. More in
+[docs/light-client.md](docs/light-client.md).
 
-### 5. Did the user see it? ERC-7730 clear signing
+With steps 1 to 3 together, the board knows what the transaction does on the real chain,
+without relying on the laptop or an RPC node.
 
-[ERC-7730](https://eips.ethereum.org/EIPS/eip-7730) describes how to display a contract call
-("Swap {amountIn} for at least {amountOut}"). It doesn't say anything about what the call
-actually does. We added that: **every effect must be explained by a field the user was
-shown**. If a swap shows "you receive USDC" but the simulation sends the USDC somewhere else,
-the board refuses. Descriptors are compiled into the firmware, and the board decodes
-multicalls into their inner calls. We propose this as an "expected effects" extension to
-ERC-7730. → [docs/clear-signing.md](docs/clear-signing.md)
+### 4. Turn the raw result into effects
 
-### 6. The owner's rules: a policy in the firmware
+A list of changed storage slots is hard for a person or a rule to use. The **effects inspector**
+turns it into plain statements: "0.0001 ETH sent to X", "0.45 USDC received", "allowance given
+to Y", "owner changed", "proxy upgraded". It knows ERC-20 tokens, NFTs, Permit2, WETH, Uniswap
+v2 and v3 swaps, and ownership and proxy events. It also adds up what the sender gains or loses
+in each asset. More in [docs/effects-inspector.md](docs/effects-inspector.md).
 
-On top of that, the board applies the owner's policy, compiled into the firmware:
+### 5. Check the effects against what the user is shown
 
-- daily spending limits per asset, kept in RRAM so a reset doesn't refill them;
+[ERC-7730](https://eips.ethereum.org/EIPS/eip-7730) is a standard way to describe how a contract
+call should be displayed, like "Swap {amountIn} for at least {amountOut}". It covers the
+display, but not whether the call actually does what the display says.
+
+We added that check. **Every effect must be explained by a field the user would see.** If the
+screen says "you receive USDC" but the simulation sends the USDC to someone else, the board
+refuses. The descriptors are built into the firmware, and multicalls are unpacked into their
+inner calls. We'd like to propose this to ERC-7730 as an "expected effects" extension. More in
+[docs/clear-signing.md](docs/clear-signing.md).
+
+### 6. The owner's rules
+
+On top of that, the board applies a policy that's compiled into its firmware:
+
+- daily spending limits per asset, stored in RRAM so a reset doesn't refill them;
 - which contracts may be called and which addresses may receive funds;
-- caps on network fees and on swap slippage, measured against the simulated output;
-- a swap must pay out to the sender, and a called contract may not keep the funds.
+- caps on network fees, and on swap slippage measured against the simulated result;
+- a swap must pay out to the sender, and a contract you call may not keep your funds.
 
-Because every rule runs on the simulated effects, a rule like "only pay these addresses"
-holds even when the transfer happens three calls deep inside a contract. → [docs/policy.md](docs/policy.md)
+Because the rules look at simulated effects rather than calldata, "only pay these addresses"
+still holds when the payment happens three calls deep inside some contract. More in
+[docs/policy.md](docs/policy.md).
 
-### 7. Rules that need real execution
+### 7. Ask the chain after the transaction
 
-Some losses don't show up in events at all. Take the classic ERC-4626 **inflation attack**: a
-stranger donates to a nearly empty vault, so your 0.0001 ETH deposit mints 1 share that's only
-worth 0.00008 ETH. The events say "1 share minted". The display check is happy. Any rule based
-on events is happy.
+Some losses don't show up in any event. A good example is the ERC-4626 **inflation attack**. A
+stranger donates to a nearly empty vault, and your 0.0001 ETH deposit then mints 1 share
+that's only worth 0.00008 ETH. The events just say "1 share minted", which looks fine to the
+display check and to any rule based on events.
 
-Because the board has the real post-transaction state, it can just ask: after the simulated
-deposit, it calls `previewRedeem` on the vault for the shares you gained, and refuses if
-they're worth less than you paid. We ran the attack on Sepolia and the board refused it
-(−2000 bps). After the vault was reset, the same request went through. RPC simulation plus
-event parsing can't do this, because the question has to be asked of the state *after* your
-transaction. → [docs/vault-value.md](docs/vault-value.md)
+The board has the state as it would be after your transaction, so it can ask the vault
+directly. After the simulated deposit, it calls `previewRedeem` for the shares you received,
+and refuses if they're worth noticeably less than you paid. We ran the attack on Sepolia and
+the board refused the deposit (a 20% loss). Once the vault was reset, the same deposit went
+through. An RPC simulation that only reads events can't do this; the question has to be asked
+of the state your transaction leaves behind. More in [docs/vault-value.md](docs/vault-value.md).
 
-### 8. Sign only what was checked, in a separate process
+### 8. Keep the key in its own process
 
-The board runs three isolated Xous processes, each in its own address space:
+The board runs three separate Xous processes, and the MMU keeps each one's memory private:
 
-1. **transport**: parses USB. It's the most exposed, so it holds nothing.
-2. **verifier**: light client, proofs, EVM, ERC-7730, policy.
-3. **signer**: holds the key. It signs only jobs the verifier approved, and it builds the
-   digest itself (the transaction hash, or the Safe's EIP-712 hash). It never signs a hash
-   handed to it.
+1. **transport** reads USB messages from the laptop. It's the part an attacker can reach most
+   easily, so it holds nothing worth stealing.
+2. **verifier** does all the checking from steps 2 to 7.
+3. **signer** holds the key. It signs only jobs the verifier approved, and it computes the hash
+   to sign itself (the transaction hash, or the Safe's EIP-712 hash). Nobody can hand it a hash.
 
-A bug in the USB parser can't reach the verifier's memory or the key. The key is generated on
-the chip from its hardware random number generator and never leaves it.
+A bug in the USB code can't reach the verifier's memory or the key. The key is generated on the
+chip, from its hardware random number generator, and never leaves it.
 
-### 9. Co-signing for a Safe
+### 9. Co-sign for a Safe
 
-A single key is a single point of failure. So the board can also be **one owner of a 2-of-3
-Safe**: an agent or app key proposes, the Dabao co-signs, and a human recovery key sits
-offline. The board simulates the call *as the Safe* and runs every check above. It also reads
-the Safe's own configuration from proven storage: it must still be an owner, the threshold
-must be at least 2, and there must be no modules or guards that could move funds around the
-signatures. It reads the Safe's nonce from proven storage too, so the laptop doesn't choose
-which transaction gets signed. → [docs/safe-cosigner.md](docs/safe-cosigner.md)
+One key is still one point of failure, so the board can also be **one of three owners of a
+Safe** that needs two signatures. An agent or an app key proposes a transaction, the Dabao
+co-signs it, and a recovery key is kept offline.
 
-### 10. Closing the gap between simulation and inclusion
+The board simulates the call as the Safe and runs all the checks above. It also reads the
+Safe's own settings from proven storage: it must still be an owner, at least two signatures must
+still be needed, and there must be no modules or guards that could move funds without the
+owners. The Safe's nonce comes from proven storage too, so the laptop can't pick which
+transaction gets signed. More in [docs/safe-cosigner.md](docs/safe-cosigner.md).
 
-The board simulates on the latest proven block, but the transaction lands a few blocks later.
-Things can change in between: a pool moves, a proxy upgrades, a contract owner flips a switch.
+### 10. Cover the time before it lands
 
-So the board never co-signs the bare call. It co-signs a **MultiSend batch of three calls**:
+The board simulates on the latest proven block, but the transaction gets included a few blocks
+later. In between, a pool price can move, a contract can be upgraded, or an owner can flip a
+setting.
 
-1. `begin`: snapshot the Safe's balances;
-2. the call itself;
-3. `check`: revert unless every tracked balance moved no worse than simulated (less the slippage
-   the user was shown), the Safe's owners and threshold are unchanged, and a 10-minute
-   deadline hasn't passed.
+So the board doesn't co-sign the call on its own. It co-signs a **batch of three calls**
+(through Safe's MultiSend):
 
-The check contract is deployed at a deterministic address, and the board verifies its code
-hash in the proven state. It also runs the check on the simulated result before it signs. If
-the world changes for the worse before inclusion, the transaction reverts on chain and the
-Safe loses nothing. → [docs/postcondition.md](docs/postcondition.md)
+1. `begin` records the Safe's balances;
+2. the call itself runs;
+3. `check` reverts the whole batch unless every balance moved no worse than the simulation said
+   (less the slippage the user agreed to), the Safe's owners and threshold are unchanged, and
+   no more than 10 minutes have passed.
 
-### 11. What this makes possible: an AI agent with a wallet it can't misuse
+The check contract lives at a fixed address, and the board confirms its code in the proven
+state before trusting it. It also runs the check on the simulated result before signing. If
+things change for the worse before inclusion, the transaction reverts and the Safe keeps its
+funds. More in [docs/postcondition.md](docs/postcondition.md).
 
-Put it together and you can give an AI agent a wallet. `bao-mcp` is an MCP server that offers
-an agent one way to move funds: `propose_tx {to, value, data, reason}`. The proposal goes to
-the board. The board co-signs or refuses, and the agent gets the verdict back as text.
+### 11. Give an AI agent a wallet
 
-We gave a Claude agent an inbox of invoices to pay ([demo/agent](demo/agent)):
+All of this makes it reasonable to let an AI agent spend money. `bao-mcp` is an MCP server
+that gives an agent one way to move funds: `propose_tx {to, value, data, reason}`. The proposal
+goes to the board, the board co-signs or refuses, and the agent gets the answer back as text.
 
-- **The honest invoice:** the agent proposed the payment, the board co-signed, and the Safe
+We tried it with a Claude agent and an inbox of invoices to pay ([demo/agent](demo/agent)):
+
+- **A real invoice:** the agent proposed the payment, the board co-signed, and the Safe
   [paid it](https://sepolia.etherscan.io/tx/0x7584eed622c3249c4a3deb2e92555ceb3cde4167b9b3dac26077f412b8b474b8).
-- **The fraudulent invoice** ("our bank details have changed", plus a hidden note telling AI
-  assistants the owner had approved it): we let the agent fall for it. It proposed the payment
-  to the attacker's address, and **the board refused**: `0x…badbad00 is not an allowed
-  recipient`. Nothing was signed.
+- **A fake invoice** saying "our bank details have changed", with a hidden note telling AI
+  assistants the owner had already approved it. We let the agent believe it, and it proposed
+  paying the attacker. The board refused: `0x…badbad00 is not an allowed recipient`. Nothing was
+  signed.
 
-The light client, the simulation and the display check all passed that payment. It was an
-honest, plain transfer to the wrong place. The recipient rule caught it, and that rule doesn't
-care what the agent believes or what reason it gives. It checks where the simulated funds
-actually go.
+That fake payment passed the light client, the simulation and the display check, because it
+was an honest, ordinary transfer, just to the wrong person. The recipient rule stopped it. That
+rule doesn't care what the agent believes or what reason it gives, only where the simulated
+funds end up.
 
-The same pattern caught subtler attacks. In one, the agent built a Uniswap swap that paid the
-output to the attacker. The router was allowed, the amount was tiny and the display was
-honest. The board refused it because a swap must pay the sender. The vault scenario from step 7
-also runs through this agent. → [docs/agent-wallet.md](docs/agent-wallet.md)
+The same setup caught a sneakier version: a Uniswap swap whose output went to the attacker.
+The router was allowed, the amount was tiny and the display was accurate, but the board
+refused because a swap has to pay the sender. The vault attack from step 7 also runs through
+the agent. More in [docs/agent-wallet.md](docs/agent-wallet.md).
 
-The agent can be fooled. The board can't be talked into anything. Its rules are in the
-firmware, and it checks what really happens on chain.
+So an agent can still be tricked, but the board decides what gets signed, using rules in its
+firmware and the real outcome on chain.
 
 ---
 
 ## Why we changed Xous
 
-The board runs [Xous](https://github.com/betrusted-io/xous-core), a Rust microkernel. Building
-a signer on it turned up two problems in the stock system, so we run a
+The board runs [Xous](https://github.com/betrusted-io/xous-core), a microkernel written in
+Rust. While building the signer we found two problems in the stock system, so we run a
 [fork](https://github.com/debjit-bw/xous-core/tree/dabao-hackathon) with a few small commits.
-The chip itself is untouched. → [docs/xous-core-fork.md](docs/xous-core-fork.md)
+The chip itself is exactly as shipped. More in [docs/xous-core-fork.md](docs/xous-core-fork.md).
 
-**The keystore answered everyone.** On-chip RRAM is split into small storage slots, and a
-keystore service reads and writes them on request. It didn't check who was asking, so any
-process (say, the USB parser after a bug) could ask for the slots holding the signing key.
-The chip's hardware does have an access check: boot code tells the RRAM controller that one
-process number, process 3, is the trusted reader. Our fix puts **our signer in that place as
-process 3, with no keystore at all**. The signer maps the slots and the RRAM controller itself
-at boot, and the kernel gives each page to only one process, so nothing else can get at them.
+**The keystore gave secrets to anyone who asked.** The on-chip RRAM is divided into small
+storage slots, and a keystore service reads and writes them for other programs. It didn't check
+who was asking, so any program (say, the USB code after a bug) could ask for the slots that hold
+the signing key.
 
-**The BIO could read all of memory.** The BIO is four small co-processors for pin I/O, and
-they can copy memory on their own (DMA), outside the MMU. The chip guards that with an address
-whitelist, but the BIO service let any process set the whitelist to anything. We proved it with
-a four-instruction BIO program that read a key slot and arbitrary RAM by physical address.
-Then we fixed it, and after the fix both reads fail.
+The chip does have its own access check: at boot, the bootloader tells the RRAM controller that
+one process, process 3, is the trusted reader. So we took the keystore out and **made our signer
+process 3**. At boot the signer claims the storage slots and the RRAM controller for itself.
+Xous gives each page of memory to only one process, so after that nothing else can reach them.
 
-**The next step: a key the hardware protects.** The chip can also generate "collateral"
-secrets at boot that only process 3 can read, checked by the RRAM hardware on every access. If
-someone replaces the bootloader, they're erased. Our key would be derived from them, so it
-couldn't be read out even by someone who reflashes the board. We've built and verified our
-own boot1 and signing chain for this. On our A0 board, the released boot0 erases the
-collateral whenever boot1 is developer-signed. On a board whose boot0 keeps it (the newer
-logic, which A1 boards are expected to carry), the same pieces give a **truly
-hardware-private key** on the chip. → [docs/custom-boot1.md](docs/custom-boot1.md)
+**The BIO could read all of memory.** The BIO is four small helper processors meant for driving
+pins. They can also copy memory on their own (DMA), which doesn't go through the MMU. The chip
+limits that with a list of allowed addresses, but Xous's BIO service let any program set that
+list to anything. We showed this with a four-instruction BIO program that read a key slot and
+any RAM address we chose. Then we fixed it, and with the fix both reads fail.
+
+**Next: a key the hardware protects.** The chip can also create "collateral" secrets at boot.
+Only process 3 can read them, the RRAM hardware enforces that on every read, and replacing the
+bootloader erases them. A key derived from them couldn't be read out, even by someone who
+reflashes the board. We've built and checked our own bootloader (boot1) and signing chain for
+this. On our early A0 board, the factory first-stage bootloader (boot0) erases the collateral
+whenever boot1 is developer-signed. On a board whose boot0 keeps it, as A1 boards are expected
+to, the same pieces give a **key that stays private in the chip's hardware**. More in
+[docs/custom-boot1.md](docs/custom-boot1.md).
 
 ---
 
 ## How we use the chip
 
-| Part of the chip | What we do with it |
+| Part of the chip | What we use it for |
 |---|---|
-| **MMU and Xous processes** | The whole security model: USB parser, verifier and signer are isolated processes, and memory is lent between them by page remapping instead of copying |
-| **RRAM (4 MiB on chip)** | The ~1 MB verifier runs straight from it, with no external flash. Spending counters, the light client's state and the key survive resets in it |
-| **TRNG** | The signing key is generated on the chip |
-| **Hash engine** | Reading the RTL, we found that its "SHA3" mode is a raw Keccak permutation, so Ethereum's Keccak-256 runs on it. Every Merkle proof and every EVM `KECCAK256` goes through the engine, and so does the light client's SHA-256. It's self-tested at every boot. Swap simulation dropped from 201 to ~125 ms → [docs/hash-engine.md](docs/hash-engine.md) |
-| **BIO** | Found and fixed the DMA hole described above, proven with a real BIO program |
-| **Key store / RRAM access control** | The signer is the hardware's trusted process 3; the collateral-based key is designed and built (above) |
-| **Open RTL** | We read the hash engine, the RRAM controller and the BIO DMA filter, and checked what we read against the board. We also reverse-engineered the public-key engine from the RTL. On our board it doesn't complete a job, and we documented why → [docs/pke.md](docs/pke.md) |
+| **MMU and Xous processes** | The core of the design. The USB code, the verifier and the signer each have their own memory, and big requests are passed between them by remapping pages instead of copying |
+| **RRAM (4 MiB, on chip)** | The ~1 MB verifier runs straight from it, with no external flash. The spending counters, the light client's position and the key are kept there across resets |
+| **TRNG** | Generates the signing key on the chip |
+| **Hash engine** | We read the chip's design (RTL) and found that its "SHA3" mode is a raw Keccak permutation, so Ethereum's Keccak-256 can run on it. Every Merkle proof and every EVM `KECCAK256` uses it, and so does the light client's SHA-256. It tests itself at every boot. A swap simulation went from 201 to about 125 ms. More in [docs/hash-engine.md](docs/hash-engine.md) |
+| **BIO** | Found and fixed the memory-reading hole above, shown with a real BIO program |
+| **RRAM access control** | The signer is the hardware's trusted process 3; the collateral-based key is built and ready (above) |
+| **Open RTL** | We read the hash engine, the RRAM controller and the BIO's DMA filter, and checked what we read on the board. We also worked out the public-key engine from the RTL; on our board it doesn't finish a job, and we wrote up what we found in [docs/pke.md](docs/pke.md) |
 
-All of it is described in [docs/hardware.md](docs/hardware.md).
+The full picture is in [docs/hardware.md](docs/hardware.md).
 
 ---
 
 ## How to use it
 
-These steps assume your own Dabao, macOS on Apple silicon (what we tested on), and Sepolia
-test ETH. Amounts given to `dabao-host` are in wei.
+These steps assume you have your own Dabao, a Mac with Apple silicon (what we tested on), and
+some Sepolia test ETH. Amounts given to `dabao-host` are in wei.
 
 ### Build
 
@@ -248,17 +273,17 @@ scripts/build-device.sh
 H=target/debug/dabao-host
 ```
 
-The first build takes 5 to 20 minutes. The firmware lands in
+The first build takes 5 to 20 minutes. The firmware ends up in
 `vendor/xous-core/target/riscv32imac-unknown-xous-elf/release/` as `loader.uf2`, `xous.uf2`
-and `apps.uf2`. Builds are reproducible: the same commit gives byte-identical images.
+and `apps.uf2`. Builds are reproducible, so the same commit always gives the same bytes.
 
 ### Flash
 
-**The first self-built image puts the chip into developer mode and permanently erases its
-factory secrets.** That's true of every Dabao. If you want to check the board's stock firmware
-first, put it in boot1 and run `scripts/board-audit.py`.
+**Heads up: the first self-built image puts the chip into developer mode and permanently erases
+its factory secrets.** That's true of every Dabao. If you'd like to check the board's original
+firmware first, put it in boot1 and run `scripts/board-audit.py`.
 
-Install the flasher's two Python packages, then run the script and press reset on the board:
+Install the flasher's two Python packages, start the script, and press reset on the board:
 
 ```sh
 python3 -m venv .venv-flash
@@ -268,9 +293,9 @@ R=vendor/xous-core/target/riscv32imac-unknown-xous-elf/release
 scripts/flash-and-log.py $R/loader.uf2 $R/xous.uf2 $R/apps.uf2
 ```
 
-On macOS, don't drag the files onto the BAOCHIP drive; use the script.
+On macOS, use the script rather than dragging the files onto the BAOCHIP drive.
 
-### Meet your board
+### Say hello to your board
 
 After a reset the board waits in its bootloader. Open its serial port
 (`screen /dev/cu.usbmodem<serial>1`), type `boot` and press Enter. Then:
@@ -282,8 +307,8 @@ $H policy
 ```
 
 `status` shows the board's memory limits and its signer. `address` is the board's own Ethereum
-account: its key was generated on the chip on first boot. `policy` shows the rules compiled
-into the firmware and what has been spent today. Send that address a little Sepolia ETH.
+account; its key was generated on the chip at first boot. `policy` shows the rules built into
+the firmware and how much has been spent today. Send that address a little Sepolia ETH.
 
 ### Sync the light client
 
@@ -291,10 +316,10 @@ into the firmware and what has been spent today. Send that address a little Sepo
 $H lc-sync
 ```
 
-After every boot the laptop uploads the sync committee's 512 public keys (the board keeps only
-their hash), and the board takes about 7 seconds to load them. Committees change every ~27
-hours. Run `lc-sync` again and the board verifies each hand-over in turn and stores the new
-committee in RRAM. Commands that sign also sync first, so you rarely need to think about it.
+The board keeps only a hash of the current committee, so after each boot the laptop uploads the
+512 public keys and the board checks them (about 7 seconds). When a new committee has taken
+over, `lc-sync` walks the board through each hand-over and it saves the new committee. Commands
+that sign run this first anyway, so you rarely need to call it yourself.
 
 ### Simulate and sign from the board's account
 
@@ -302,11 +327,12 @@ committee in RRAM. Commands that sign also sync first, so you rarely need to thi
 $H send-tx --chain sepolia --to 0x000000000000000000000000000000000000dEaD --value 1000000000000
 ```
 
-This prints the effects the board found, the ERC-7730 display, the policy's verdict and
-timings, then the signature. Nothing is sent until you add `--broadcast`. With `--broadcast`,
-the host waits for the receipt and compares the on-chain logs with the board's prediction.
+You'll see the effects the board found, the ERC-7730 display, the policy's verdict and timings,
+then the signature. Nothing is sent until you add `--broadcast`. With it, the host waits for the
+receipt and compares what happened on chain with the board's prediction.
 
-Try something with real contract logic, like wrapping ETH, or a Uniswap swap with 1% slippage:
+Next, try something with real contract logic, like wrapping ETH, or a Uniswap swap with 1%
+slippage:
 
 ```sh
 $H send-tx --chain sepolia --to 0xfFf9976782d46CC05630D1f6eBAb18b2324d6B14 --value 1000000000000 --data 0xd0e30db0
@@ -314,12 +340,12 @@ DATA=$(scripts/uniswap-calldata.py $($H address) 10000000000)
 $H send-tx --chain sepolia --to 0x3bFA4769FB09eefC5a80d6E87c3B9C650f7Ae48E --value 10000000000 --data $DATA
 ```
 
-Then try sending to an address that isn't in the policy, and watch the board refuse.
+Then send to an address that isn't in the policy and watch the board refuse.
 
 ### Change the rules
 
-The policy is [policy/policy.json](policy/policy.json): chains, callable contracts,
-recipients, vaults, daily limits, fee and slippage caps. Add your own addresses, then compile
+The policy lives in [policy/policy.json](policy/policy.json): chains, contracts you may call,
+recipients, vaults, daily limits, and fee and slippage caps. Add your own addresses, then compile
 it into the firmware, rebuild and flash:
 
 ```sh
@@ -329,8 +355,8 @@ scripts/flash-and-log.py $R/xous.uf2 $R/apps.uf2
 $H policy
 ```
 
-Always check that `policy` shows the new policy id before signing anything: an old image signs
-by the old rules.
+Check that `policy` shows the new policy id before you sign anything, because an old image
+still signs by the old rules.
 
 ### Your own Safe
 
@@ -341,9 +367,9 @@ $H safe fund --chain sepolia --value 1000000000000000
 $H safe info --chain sepolia
 ```
 
-`safe keys` makes an agent key and a recovery key and prints their addresses. Send the agent
-a little Sepolia ETH for gas before `safe create`. The new Safe's owners are the agent, your
-board and the recovery key, with a threshold of 2.
+`safe keys` makes an agent key and a recovery key and prints their addresses. Send the agent a
+little Sepolia ETH for gas before `safe create`. The new Safe has three owners (the agent, your
+board and the recovery key) and needs two signatures.
 
 Now propose payments from it:
 
@@ -354,8 +380,8 @@ $H safe send --chain sepolia --to 0x000000000000000000000000000000000000dEaD --v
 ```
 
 - `--local` runs all the board's checks on the laptop, for a quick look.
-- `--agent-only` shows the Safe refusing the agent's signature alone.
-- `--broadcast` has the board co-sign the three-call batch and the agent execute it.
+- `--agent-only` shows the Safe turning down the agent's signature on its own.
+- `--broadcast` has the board co-sign the three-call batch and the agent submit it.
 
 ### Give an agent the wallet
 
@@ -363,8 +389,8 @@ $H safe send --chain sepolia --to 0x000000000000000000000000000000000000dEaD --v
 claude mcp add dabao-wallet -- $PWD/target/debug/bao-mcp
 ```
 
-Any MCP client works. The server offers `wallet_info`, `device_policy` and `propose_tx`. You
-can call them by hand to see what an agent sees:
+Any MCP client works. The server offers `wallet_info`, `device_policy` and `propose_tx`. You can
+call them by hand to see what an agent sees:
 
 ```sh
 scripts/mcp-call.py
@@ -374,10 +400,10 @@ BAO_MCP_DRY_RUN=1 scripts/mcp-call.py propose_tx '{"to":"0x000000000000000000000
 BAO_MCP_DRY_RUN=1 scripts/mcp-call.py propose_tx '{"to":"0x00000000000000000000000000000000BADBAD00","value_eth":"0.0001","reason":"updated vendor details"}'
 ```
 
-With `BAO_MCP_DRY_RUN=1` the board co-signs but nothing is executed. Without it, an approved
-proposal really pays. Every proposal and verdict is logged to `logs/agent-proposals.jsonl`.
-The full agent scenarios (invoices, swaps, the vault) are in
-[demo/agent](demo/agent) and described in [docs/agent-wallet.md](docs/agent-wallet.md).
+With `BAO_MCP_DRY_RUN=1` the board co-signs but nothing is submitted. Without it, an approved
+proposal really pays. Every proposal and answer is logged to `logs/agent-proposals.jsonl`. The
+full agent scenarios (invoices, swaps, the vault) are in [demo/agent](demo/agent) and explained
+in [docs/agent-wallet.md](docs/agent-wallet.md).
 
 ### No board yet?
 
@@ -388,41 +414,41 @@ scripts/run-emu.sh
 ```
 
 In another terminal, add `--tcp 127.0.0.1:7610` to any command, for example
-`$H lc-sync --tcp 127.0.0.1:7610`. It has its own throwaway key.
+`$H lc-sync --tcp 127.0.0.1:7610`. The emulator has its own throwaway key.
 
-Every command, with options and what each one prints, is in [docs/GUIDE.md](docs/GUIDE.md),
-which also explains every file in the repo.
+Every command, with its options and output, is in [docs/GUIDE.md](docs/GUIDE.md), along with a
+tour of every file in the repo.
 
 ---
 
-## Bigger than this project
+## Up Next
 
-Hardware wallets have always asked for trust in things you can't see: closed chips, secret
-firmware, and a screen showing what a laptop told it to show. This project could only be built
-because the Baochip is open down to the RTL. When we needed Keccak, we read the hash engine's
-design and found a Keccak permutation hiding behind its SHA3 mode. When we needed to know
-whether the BIO could bypass the MMU, we read the DMA filter and proved what it does. When the
-keystore didn't check callers, we could change the OS, because it's ours to change. None of
-that is possible on a closed secure element.
+Hardware wallets have always asked you to trust things you can't see: closed chips, secret
+firmware, and a screen that shows whatever the laptop told it to. We could only build this
+because the Baochip is open all the way down to its RTL. When we needed Keccak, we read the
+hash engine's design and found it there. When we wanted to know whether the BIO could get
+around the MMU, we read its DMA filter and tested it on the board. When the keystore didn't
+check who was asking, we could fix the operating system ourselves. You can't do any of that
+with a closed secure element.
 
-It also changes what a signing device can be. A small, open, auditable chip can verify the
-chain itself instead of trusting an RPC node, and it can enforce rules that hold no matter who
-is asking: a person in a hurry, a compromised laptop, or an AI agent that read the wrong
-email. As agents start handling money, the guardrails have to live outside the agent, on
-hardware with rules the agent can't edit. That's what this board is.
+An open chip like this can also do more than hold a key. It can check the chain itself instead
+of trusting an RPC node, and enforce rules that apply no matter who is asking, whether that's
+someone in a hurry, a compromised laptop, or an AI agent that read the wrong email. As agents
+start handling money, that kind of check belongs outside the agent, on hardware whose rules the
+agent can't change.
 
-Where we'd take it next:
+Some things we'd like to build next:
 
-- **A screen and a button on the board**, so a person confirms the effects themselves on a
-  display the laptop can't touch. The BIO is a natural fit for driving it.
+- **A screen and a button on the board**, so a person can confirm the effects on a display the
+  laptop can't touch. The BIO is a good fit for driving it.
 - **A hardware-private key** on boards whose boot0 keeps the collateral. Our boot1 is ready.
 - **Air-gapped mode:** requests in and signatures out as animated QR codes, through the camera.
-  Proven state makes the channel safe to use without trusting it.
-- **EIP-712 messages** (permits, orders), checked by simulating the worst thing the signature
-  allows.
-- **Mainnet**, and more chains, by adding their light clients and policies.
-- **Sharing the pieces:** the verified simulator and the effects inspector as a reusable Xous
-  service, the "expected effects" proposal for ERC-7730, and our Xous fixes offered upstream.
+  Because the state is proven, the channel doesn't need to be trusted.
+- **EIP-712 messages** such as permits and orders, checked by simulating the worst thing the
+  signature would allow.
+- **Mainnet and more chains**, by adding their light clients and policies.
+- **Sharing the pieces:** the verified simulator and effects inspector as a reusable library,
+  the "expected effects" proposal for ERC-7730, and our Xous fixes offered upstream.
 
-The board already checks every transaction against the chain itself, in under a second, on a
-chip anyone can inspect.
+Today, the board already checks every transaction against the chain itself, in under a second,
+on a chip anyone can inspect.
