@@ -1,93 +1,69 @@
-# ERC-7730 clear-signing check
+# Clear signing: everything that happens must be shown
 
-The verifier signs only if **every effect of the simulated transaction is explained by what the
-user is shown**. "What is shown" comes from an ERC-7730 descriptor; "every effect" comes from the
-effects inspector (`docs/effects-inspector.md`). Code: `crates/clear-sign` (check + model),
-`host/dabao-host/src/descriptors.rs` (compiler), `descriptors/` (source JSON).
+The board signs only if **every effect of the simulated transaction is explained by something
+the user is shown**.
 
-## Trust model
+"What is shown" comes from [ERC-7730](https://eips.ethereum.org/EIPS/eip-7730), a standard for
+describing how a wallet should display a contract call ("Swap 0.01 ETH for at least 30 USDC").
+"Every effect" comes from the [effects inspector](effects-inspector.md). ERC-7730 says how to
+display a call, not what the call may do. Comparing the two is our addition, and we'd like to
+propose it as an "expected effects" extension to the standard.
 
-- **Descriptors are part of the firmware.** The host compiles 7730 JSON into a compact RLP blob
-  (`crates/clear-sign/descriptors.bin`, 4.5 KB with the token list) that is built into the
-  verifier. A host that could supply descriptors at runtime could also supply one that hides the
-  dangerous fields, so it can't.
-- A descriptor applies only to its `context.contract.deployments` (chain id + address), matched
-  against the simulated `tx.to`.
-- The compiler resolves named paths (`params.amountIn`, `path.[-1]`) to index paths, so the
-  device only ABI-decodes (alloy-dyn-abi) and indexes; it never parses names or JSON.
+Code: `crates/clear-sign` (the check), `descriptors/` (the descriptions, as JSON),
+`host/dabao-host/src/descriptors.rs` (compiles them for the firmware).
 
-## The rules (our "expected effects" extension)
+## The rules
 
-ERC-7730 (Draft) defines how to display calldata, not what a transaction may do. The check adds:
+| Refused when |
+|---|
+| **Blind signing:** the call has data, but there's no description for that contract or function |
+| **Hidden loss:** the sender loses more of an asset than any amount shown for it |
+| **Hidden approval:** the sender grants an allowance or NFT approval to an address that isn't shown, or a bigger allowance than shown |
+| **Hidden takeover:** ownership or a proxy's code or admin moves to an address that isn't shown |
+| **Unexplained change:** a contract's storage changed and nothing explains it |
+| **Nothing to sign:** the transaction reverts |
 
-| Rule | Violation when |
-|---|---|
-| no blind signing | non-empty calldata and no descriptor for `(chain, tx.to)`, or no format for the selector |
-| no hidden loss | the sender's net loss of an asset (`NET_LOSS`) exceeds every shown amount of that asset (`tokenAmount` for that token; `@.value` / `amount` for ETH) |
-| no hidden approval | an ERC-20 / Permit2 allowance, NFT approval or ApprovalForAll granted by the sender to an address not shown — or (ERC-20 / Permit2) larger than every shown amount of that token |
-| no hidden authority | an ownership / proxy implementation / proxy admin change to an address not shown |
-| nothing unexplained | any `UNEXPLAINED_STORAGE` effect |
-| nothing to sign | the transaction reverts |
+The ETH value of a transaction always counts as shown, since every wallet shows it.
 
-`@.value` is always treated as shown (wallets display the ETH value of every transaction); a
-plain ETH transfer (empty calldata) shows value and recipient.
+## Descriptions live in the firmware
 
-## Extension: `multicall`
+The descriptions are compiled into the firmware (4.5 KB, with the token list). If the laptop
+could send its own at signing time, it could send one that hides the dangerous fields. A
+description applies only to the contract addresses it names.
 
-Uniswap routers wrap most swaps in `multicall(deadline, bytes[])`; the registry descriptor for
-SwapRouter02 has no format for it, so the registry alone can't clear-sign one of the most common
-transactions. On a contract with a matched descriptor, the check treats
-`multicall(bytes[])`, `multicall(uint256,bytes[])` and `multicall(bytes32,bytes[])` as the
-sequence of their inner calls: every inner call must match a format of the same descriptor, and
-the shown fields are the union. An inner call without a format is a violation.
-
-## Descriptors compiled in
-
-| Descriptor | Formats | Origin |
+| Description | Functions | Source |
 |---|---|---|
-| Uniswap v3 Router 2 (`0x68b3…Fc45`) | exactInputSingle, exactOutputSingle, swapExactTokensForTokens, swapTokensForExactTokens | verbatim from ethereum/clear-signing-erc7730-registry (CC0) |
-| Uniswap v3 Router 2, Sepolia (`0x3bFA…e48E`) | the same four | the registry file with the Sepolia deployment |
-| DemoPayRouter (`0x1ab7…5Fc7`, Sepolia) | pay | written for this project |
-| WETH9 (`0xC02a…6Cc2`, Sepolia `0xfFf9…6B14`) | deposit, withdraw, transfer, approve | written for this project in 7730 format |
+| Uniswap SwapRouter02 (mainnet and Sepolia) | four swap functions | the official ERC-7730 registry |
+| WETH (mainnet and Sepolia) | deposit, withdraw, transfer, approve | written for this project |
+| DemoPayRouter, DemoVault (Sepolia) | pay; deposit, redeem | written for this project |
 
-Compiler subset: `context.$id` / deployments; `display.formats` keyed by human-readable
-signatures with named params (including named tuple members, which alloy's parser rejects, so
-the compiler has its own small signature parser); field `path` / `label` / `format`;
-`tokenAmount` params `tokenPath` / `token` / `nativeCurrencyAddress` / `threshold` / `message`;
-nested field groups. Anything else (`includes`, `$ref`, EIP-712 descriptors, slices) is a hard
-compile error.
+## Multicalls
+
+Uniswap's router wraps most swaps in `multicall(deadline, [calls])`, and the registry has no
+description for that wrapper. So on its own, the registry can't clear-sign one of the most
+common transactions. We treat a multicall as the list of calls inside it: each inner call must
+match a function of the same description, and everything any of them shows counts as shown.
+An inner call with no description is refused.
 
 ## Results
 
-Host tests (`cargo test -p clear-sign`): the three real mainnet fixtures pass (WETH transfer;
-`exactInputSingle` paid in ETH; `multicall(deadline, [exactInputSingle])`, the exact replay of a
-mined swap). Crafted effects are refused: losing more than shown, a different token, or ETH beyond
-`value`; an allowance to an unshown spender, an ApprovalForAll, an allowance larger than shown;
-an ownership change; unexplained storage; unknown contract, unknown function, unknown call inside
-a multicall; a revert.
+The laptop tests pass on three real mainnet transactions, including the exact replay of a
+mined swap inside a multicall. They refuse made-up cases: losing more than shown, a different
+token, an allowance to someone not shown, an ownership change, unexplained storage, an unknown
+contract or function, and a revert.
 
-On chain (Sepolia, signed by the Dabao, receipts identical to the device's prediction): plain ETH
-transfers, WETH wrap and transfer (our WETH descriptor), and two Uniswap swaps through
-SwapRouter02 — `exactInputSingle` and `multicall(deadline, [exactInputSingle])` — clear-signed
-with the registry's formats (Sepolia `context`). Swaps:
-[exactInputSingle](https://sepolia.etherscan.io/tx/0xffab26994b6096a1fda6315e2c6d653733e3051e82bdf442a2d055811550d716),
-[multicall](https://sepolia.etherscan.io/tx/0x4148ce5b1a520f0ff8a09f906c871dfe1300824889b9723b14d8831957dde1ad).
+On Sepolia, the board clear-signed ETH transfers, WETH wraps and transfers, and two Uniswap
+swaps, a [direct one](https://sepolia.etherscan.io/tx/0xffab26994b6096a1fda6315e2c6d653733e3051e82bdf442a2d055811550d716)
+and one [inside a multicall](https://sepolia.etherscan.io/tx/0x4148ce5b1a520f0ff8a09f906c871dfe1300824889b9723b14d8831957dde1ad).
+The on-chain results matched the board's prediction.
 
-There is no display on the board: "shown" below and above means what the board computes for
-display. Today the untrusted host prints it.
+## Details
 
-## Limits / next
-
-- Amounts are checked numerically and displayed with decimals and tickers only for tokens in the
-  firmware's trusted list (descriptors' `metadata.token` + `descriptors/tokens.json`); others are
-  shown in raw units with the token address. Extending the list is a firmware change, on purpose.
-- Labels carry no machine-readable meaning, so the slippage annotation works without them: any
-  shown amount of an asset the sender gains that is below the simulated gain is annotated with
-  the simulation ("…(simulated: X, N% lower)"), and warned about if it is 0 or under half of X
-  (`ClearSign.warnings`, not blocking; the policy engine decides). Found on a real mainnet swap:
-  `amountOutMinimum` = 0.
-- The shown fields also include "Network fee (simulated)" and "Max network fee".
-- Gains aren't checked (receiving more is not a risk), nor where the router sends intermediate
-  tokens.
-- Only contract-calldata descriptors; EIP-712 (Permit2 signatures, UniswapX orders) is next and
-  pairs with "simulate the worst-case transferFrom" for permits.
+- **Token names and decimals** are shown only for tokens in the firmware's own list. Others
+  appear in raw units with their address. Adding a token means a firmware update, on purpose.
+- **Slippage:** if a shown minimum is below what the simulation produced, the display adds the
+  simulated amount ("simulated: X, N% lower"). The [policy](policy.md) decides whether that's
+  too much. On one real mainnet swap the minimum was 0.
+- The display also includes the simulated network fee and the maximum fee.
+- **Not yet:** EIP-712 signatures (Permit2, UniswapX orders). There is no screen on the board
+  yet, so today "shown" means what the board computes for display, and the laptop prints it.

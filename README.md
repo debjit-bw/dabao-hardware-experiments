@@ -1,6 +1,6 @@
 # Dabao: an Ethereum signer that checks before it signs
 
-> Experiments pushing the Baochip Dabao to its limits: a light client, an EVM and a policy-enforcing Ethereum signer on a 2 MiB RAM microcontroller. Not audited.
+> A light client, an EVM and a policy-enforcing Ethereum signer, all running on the Baochip Dabao's 2 MiB RAM microcontroller. The board checks every transaction against the chain itself before it signs.
 
 **New here? Start with [DESCRIPTION.md](DESCRIPTION.md): the project in one page, and how to use it.**
 
@@ -19,7 +19,7 @@ A signer for the Baochip Dabao (Baochip-1x, Xous). Before every signature, the b
    attack that every event check passes (docs/vault-value.md);
 5. **signs a digest it built itself**, in a separate process. That process runs as process 3,
    in place of Xous's keystore, and is the only one that maps the key's storage
-   (docs/xous-core-fork.md#4-the-signer-as-process-3-ec255a6cf).
+   (docs/xous-core-fork.md#4-the-signer-becomes-process-3).
 
 **The board has no display and no confirmation button yet.** The host prints what would be
 shown, and the host is untrusted, so today the policy in the firmware is the only approval.
