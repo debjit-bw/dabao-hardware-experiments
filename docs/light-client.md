@@ -59,6 +59,13 @@ Without a valid proof, the board still simulates (for a look) but signs nothing.
 | the same, replaying an older real proof | refused: "older than the newest verified" |
 | Safe co-sign 0.00001 ETH | co-signed and [executed](https://sepolia.etherscan.io/tx/0x72ab8426f6eb97cffdcb1b96285f167cf6ebf54a213d7b8b0164ca2caf73ff5b), logs matched, 850 ms |
 
+The freshness check, on the board on 2026-12-03:
+
+| What we tried | Result |
+|---|---|
+| send 1000 wei on a fresh block | signed and [sent](https://sepolia.etherscan.io/tx/0xa438b9ffe56c850df804e325b5a41148d89b53296c92741ab1b83f1130139b96); gas and logs matched the prediction |
+| record a real proof (slot 11712311, newer than the last block signed on); 6.5 minutes later show the board a fresh block; then ask it to sign an allowed payment on the recorded proof | refused: "header slot 11712311 is stale: slot 11712309 was verified 426 s ago, so the chain is past slot 11712344". The simulation and display check passed; only the freshness check stopped it |
+
 The laptop tests use real Sepolia data. They check that a real hand-over verifies, and that a
 forged next committee, a tampered header, a faked extra signer or too few signers all fail.
 
