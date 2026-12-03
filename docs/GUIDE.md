@@ -341,7 +341,8 @@ for a while, `lc-sync` walks it forward one period at a time.
 
 - Verifies a real Sepolia sync-committee signature in about 0.7 seconds on the chip.
 - Follows committee hand-overs, and remembers where it is across reboots.
-- Refuses blocks older than the newest one it signed on.
+- Refuses blocks older than the newest one it signed on, and blocks more than 5 minutes behind
+  the freshest one it has seen since booting, timed by its own clock.
 
 ### Simulating
 
@@ -399,7 +400,7 @@ counts as spending its full amount.
 | Safe swap, all checks (about 160 KB) | about 1 s on the chip, 6.4 s with USB, 557 to 573 KB peak memory |
 | Load committee keys after boot | about 7 s |
 | USB speed | about 28 KB/s |
-| System image | 2,183,696 of 2,490,368 bytes |
+| System image | 2,187,792 of 2,490,368 bytes |
 | Apps image | 164,608 of 893,696 bytes |
 
 ---
@@ -446,9 +447,12 @@ contract excuses all of that contract's storage changes.
 
 ### The light client
 
-**K. It can't tell "newest".** It has no clock. A host can offer any committee-signed block
-newer than the ratchet, or simply never report a hand-over. It also follows blocks that are
-signed but not yet final.
+**K. It can't fully tell "newest".** It has no wall clock. Within one power cycle it refuses
+headers more than 5 minutes behind the freshest one it has verified, counting the time since
+on its own timer. But right after a boot, a host can offer any committee-signed block newer
+than the ratchet, or simply never report a hand-over. Safe transactions are covered by the
+postcondition's deadline (counted from the block's timestamp, checked on chain); the board's
+own transactions are not. It also follows blocks that are signed but not yet final.
 
 **L. The proof isn't tied to the chain id.** The light client is Sepolia-only. Other chains
 are refused by the policy, so adding a mainnet policy without fixing this would be unsafe.
@@ -1054,7 +1058,7 @@ Every other command, and the environment variables: [part 15](#15-command-refere
 
 ## 11. How to test
 
-### On the computer (64 tests)
+### On the computer (67 tests)
 
 ```sh
 cargo test --locked -p sim-types -p verified-sim -p clear-sign -p policy -p light-client -p bao-mcp -p sce-hash -p hash-bench
@@ -1232,6 +1236,7 @@ Find the message you see in the left column.
 | `exceeds the device's limit` | The witness is over 192 KiB. | Use a simpler transaction. Raise the limit only after measuring on the board. |
 | `no sync committee loaded` | Keys are lost at each reboot. | `lc-sync` |
 | `older than the newest verified` | An old proof. | Fetch a fresh one by running the command again. |
+| `is stale: slot ... was verified ... s ago` | The proof is over 5 minutes behind where the board's own timer says the chain must be. | Check the beacon node is current, then run the command again. |
 | `signed in period ...` | A hand-over happened. | `lc-sync` |
 | `HEADER NOT VERIFIED` from `send` | Saved requests have no proof. | Normal for simulation. They can't be signed. |
 | `blind signing refused` | No descriptor for that function. | Add one (part 12). |
@@ -1651,6 +1656,7 @@ These come from xous-core's bootloader. Type them on the board's boot1 serial po
 | `DABAO_XOUS_CORE` | scripts | A different xous-core checkout. (A plain `XOUS_CORE` is ignored on purpose.) |
 | `SERVICE` | build script | Program for the system image (default `verifier`). |
 | `GENERIC_HID` | build script | `0` gives a USB console instead of the HID transport. |
+| `DABAO_LC_MAX_LAG_SECS` | verifier build | For tests: how far a header may trail the freshest one seen this boot (default 300). |
 | `PYTHON` | flash script | Python that has pyserial. |
 
 ```sh

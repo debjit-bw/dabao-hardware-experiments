@@ -137,6 +137,17 @@ pub fn period(slot: u64) -> u64 {
     slot / SLOTS_PER_EPOCH / EPOCHS_PER_SYNC_COMMITTEE_PERIOD
 }
 
+/// Beacon slots tick every 12 s whether or not a block is produced.
+pub const SECONDS_PER_SLOT: u64 = 12;
+
+/// The oldest slot a header may have now, if slot `seen` was verified `elapsed_secs` ago (by
+/// the device's own uptime clock) and headers may trail the chain by up to `max_lag_secs`.
+/// The device has no wall clock, but time it has watched pass moves the chain forward too, so
+/// a host can't hold it on an old block for longer than `max_lag_secs` within one power cycle.
+pub fn freshness_floor(seen: u64, elapsed_secs: u64, max_lag_secs: u64) -> u64 {
+    seen.saturating_add(elapsed_secs / SECONDS_PER_SLOT).saturating_sub(max_lag_secs / SECONDS_PER_SLOT)
+}
+
 /// A sync committee's public keys, decompressed once (then reusable for every header of the
 /// period, ~27 h on Ethereum).
 pub struct Committee {

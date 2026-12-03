@@ -38,10 +38,14 @@ The board checks that:
 - at least 2/3 of the committee signed (one BLS signature check, about 0.7 s on the chip);
 - the Merkle proof is valid;
 - the header the laptop sent hashes to exactly that block hash;
-- the simulated block is the next one: number + 1 and timestamp + 12 s. This gives the board
-  **trusted time** for its daily limits;
+- the simulated block is the next one: number + 1 and timestamp + 12 s. The timestamp is
+  genuine, so it gives the board a sense of time for its daily limits. It can lag behind the
+  real time but never run ahead of it, so the worst case is a budget that refills late;
 - the block isn't older than the newest one it already signed on. This **ratchet** is saved in
-  RRAM, so a laptop can't roll the board back to an old state after a reboot.
+  RRAM, so a laptop can't roll the board back to an old state after a reboot;
+- the block isn't **stale** by the board's own clock. The board remembers the newest slot it has
+  verified since it booted, and when. Slots tick every 12 seconds, so later headers must be at
+  least that slot plus the time since, less 5 minutes of slack for normal delays.
 
 Without a valid proof, the board still simulates (for a look) but signs nothing.
 
@@ -63,8 +67,13 @@ forged next committee, a tampered header, a faked extra signer or too few signer
 - **Most of the committee is honest.** If 2/3 of 512 randomly chosen validators sign a fake
   block, the board believes it. This is the standard assumption for every Ethereum light
   client.
-- **"Newest" is relative.** The board has no clock of its own. It knows a block is real and
-  not older than the last one it used, not that it's the very latest.
+- **"Newest" is relative.** The board has no wall clock. It knows a block is real, not older
+  than the last one it signed on, and (while it stays powered) no more than 5 minutes behind
+  the freshest block it has seen. Right after a reboot, a laptop that has controlled it all
+  along can still show it a real but stale block newer than the ratchet. For Safe
+  transactions, the postcondition's 10-minute deadline, counted from the block's timestamp and
+  checked on chain, catches that: a stale simulation reverts
+  ([postcondition.md](postcondition.md)).
 - **Only the parent header is proven.** The next block's base fee, gas limit and a few other
   fields come from the laptop (see [verified-simulation.md](verified-simulation.md)).
 - **Sepolia only, for now.** Other chains need their own anchor and fork data.

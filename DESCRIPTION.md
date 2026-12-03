@@ -76,9 +76,18 @@ For each transaction it checks that:
 - a short Merkle branch links that beacon block to the execution block's hash;
 - the header the laptop sent hashes to exactly that block hash.
 
-The signature check takes about 0.7 seconds on the chip. A checked header also gives the board
-a trustworthy time, which its daily spending limits use, and the board refuses any block older
-than the last one it signed on, so a laptop can't send it back in time. More in
+The signature check takes about 0.7 seconds on the chip. The board has no clock of its own, so
+a checked header also tells it roughly what time it is: the block's timestamp is genuine, though
+a laptop could show it an older block than the latest. Its daily spending limits run on that
+time. Because it can only lag behind, the worst a laptop can do is make the budget refill late.
+Three things keep the lag small:
+
+- the board refuses any block older than the last one it signed on, even after a reboot;
+- it also counts the seconds since it last saw a fresh block, and knows a new slot comes every
+  12 seconds. So while it stays powered, a block more than 5 minutes behind where the chain must
+  now be is refused;
+- for a Safe, the final on-chain check (step 10) expires 10 minutes after the block's
+  timestamp, so a transaction simulated on an old block simply reverts. More in
 [docs/light-client.md](docs/light-client.md).
 
 With steps 1 to 3 together, the board knows what the transaction does on the real chain,
