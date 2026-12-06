@@ -1,4 +1,4 @@
-# A hardware wallet that checks before it signs
+# Trust Issues: A hardware wallet that checks before it signs
 
 **Built on the Baochip.** Before this board signs an Ethereum transaction, it runs the
 transaction itself, on chain state it has checked itself, and looks at what would actually

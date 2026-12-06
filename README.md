@@ -1,10 +1,10 @@
-# Dabao: an Ethereum signer that checks before it signs
+# Trust Issues: an Ethereum signer that checks before it signs
 
 > A light client, an EVM and a policy-enforcing Ethereum signer, all running on the Baochip Dabao's 2 MiB RAM microcontroller. The board checks every transaction against the chain itself before it signs.
 
 **New here? Start with [DESCRIPTION.md](DESCRIPTION.md): the project in one page, and how to use it.**
 
-A signer for the Baochip Dabao (Baochip-1x, Xous). Before every signature, the board:
+A signer for the Baochip (Baochip-1x, Xous). Before every signature, the board:
 
 1. **gets a trusted state root**: a light client on the chip verifies the sync committee's BLS
    signature over the parent block (docs/light-client.md);
