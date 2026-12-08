@@ -4,6 +4,8 @@
 transaction itself, on chain state it has checked itself, and looks at what would actually
 happen.
 
+The project site, with animated diagrams of how it works: **[dabao.debjit.dev](https://dabao.debjit.dev/)**.
+
 A typical hardware wallet keeps your key safe, but it doesn't know much about what it's
 signing. Your laptop builds the transaction. The wallet shows you a hash, or a few decoded
 fields, and you press a button. The things that decide what the transaction will really do

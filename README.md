@@ -2,7 +2,7 @@
 
 > A light client, an EVM and a policy-enforcing Ethereum signer, all running on the Baochip Dabao's 2 MiB RAM microcontroller. The board checks every transaction against the chain itself before it signs.
 
-**New here? Start with [DESCRIPTION.md](DESCRIPTION.md): the project in one page, and how to use it.**
+**New here? Start with [DESCRIPTION.md](DESCRIPTION.md): the project in one page, and how to use it.** Or take the illustrated tour at **[dabao.debjit.dev](https://dabao.debjit.dev/)**.
 
 A signer for the Baochip (Baochip-1x, Xous). Before every signature, the board:
 

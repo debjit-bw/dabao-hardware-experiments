@@ -2,7 +2,8 @@
 
 Welcome! This guide walks you through the whole project: what it is, how it works, what every
 file does, and how to build, run and change it. You don't need to know Xous, and only a little
-Ethereum. New words are explained in part 2.
+Ethereum. New words are explained in part 2. For a shorter, illustrated tour, see the project site,
+[dabao.debjit.dev](https://dabao.debjit.dev/).
 
 **How to read it**
 
